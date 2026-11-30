@@ -8,16 +8,13 @@
 //     (dogs/{uid}/{dogId}/profile.{ext}), OVERWRITES on every call,
 //     and updates the dog's `profilePhoto` field in Firestore.
 //
-//   ?type=note — a photo attached to an ActivityNote (timeline/story
-//     entry). Unique filename per upload (a dog can have many note
-//     photos over its lifetime). Does NOT touch profilePhoto or write
-//     anything to Firestore — the client saves the returned fileUrl onto
-//     the note itself separately.
+//   ?type=note — formerly a photo attached to an ActivityNote
+//     (timeline/story entry), stored with makePublic(). Timeline photos
+//     are private, so IGV1-PRIVATE-CONTAINMENT-01 now rejects this type
+//     before any Storage write; no private delivery path exists yet.
 //
-// Kept as two clearly-separate branches rather than unified logic, to
-// preserve exactly the separation upload-note-photo.js was originally
-// created to guarantee: a note upload must never be able to silently
-// overwrite the dog's profile photo.
+// A note upload must never be able to silently overwrite the dog's
+// profile photo — unrecognised types are rejected, never defaulted.
 //
 // SECURITY FIX: previously trusted dogId/userId straight from the
 // request body with no auth check — anyone who knew/guessed a dogId
@@ -53,7 +50,22 @@ if (!getApps().length) {
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  const uploadType = req.query.type === 'note' ? 'note' : 'profile'
+  // IGV1-PRIVATE-CONTAINMENT-01: ?type=note is the only caller intent for
+  // a private Timeline/Activity Note photo, and its branch below stored
+  // the file publicly. Reject it — including from already-open old
+  // clients — before config, auth, Firestore or any Storage call. Any
+  // other explicit type (unknown value, repeated param) is also rejected
+  // rather than defaulting to the public profile-photo overwrite; only an
+  // absent type or exactly 'profile' (the existing profile-photo callers)
+  // continues.
+  const requestedType = req.query?.type
+  if (requestedType === 'note') {
+    return res.status(403).json({ error: 'Timeline photos are temporarily unavailable', reason: 'PRIVATE_NOTE_PHOTO_UNAVAILABLE' })
+  }
+  if (requestedType !== undefined && requestedType !== 'profile') {
+    return res.status(400).json({ error: 'Unsupported upload type' })
+  }
+  const uploadType = 'profile'
 
   // Fail closed BEFORE any Firebase/Storage request, and before even
   // verifying the caller's token — a missing/malformed
@@ -130,19 +142,6 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: err.message, reason: err.code })
       }
       throw err
-    }
-
-    if (uploadType === 'note') {
-      // ── Note photo: unique filename, no Firestore writes here ──
-      const uniqueName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
-      const filePath = `dogs/${uid}/${dogId}/notes/${uniqueName}`
-      const file = bucket.file(filePath)
-
-      await file.save(buffer, { metadata: { contentType: finalMediaType } })
-      await file.makePublic()
-
-      const fileUrl = `https://storage.googleapis.com/${bucket.name}/${filePath}`
-      return res.status(200).json({ success: true, fileUrl })
     }
 
     // ── Profile photo: fixed path, overwrites on every call, updates dog.profilePhoto ──

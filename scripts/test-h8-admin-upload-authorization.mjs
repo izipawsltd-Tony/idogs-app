@@ -170,6 +170,15 @@ await checkAsync('upload.js (profile): a RESTRICTED dog denies even its current 
 })
 
 // ── upload.js — note-photo branch (?type=note) ──
+// IGV1-PRIVATE-CONTAINMENT-01: the note type is now rejected for everyone
+// (private Timeline photos must never be stored public), so the denials
+// below hold trivially; this one proves the current owner is rejected too.
+await checkAsync('upload.js (note): even the current owner is rejected (private note photos unavailable)', async () => {
+  const req = mockReq({ token: buyer.idToken, body: { base64: fakeBase64, mediaType: 'image/jpeg', dogId: transferredDogId }, query: { type: 'note' } })
+  const res = mockRes()
+  await uploadHandler(req, res)
+  return res.statusCode === 403 && res.body?.reason === 'PRIVATE_NOTE_PHOTO_UNAVAILABLE'
+})
 await checkAsync('upload.js (note): the FORMER breeder is denied (403) — cannot stage a note photo for a dog they no longer own', async () => {
   const req = mockReq({ token: breeder.idToken, body: { base64: fakeBase64, mediaType: 'image/jpeg', dogId: transferredDogId }, query: { type: 'note' } })
   const res = mockRes()

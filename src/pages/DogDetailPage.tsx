@@ -503,21 +503,7 @@ export default function DogDetailPage({ toast }: Props) {
     if (!newNote.trim() || !dogId) return
     setSavingNote(true)
     try {
-      if (notePhoto && !user?.uid) throw new TimelinePhotoError()
-      await saveNoteWithPhoto(notePhoto ? async () => {
-          setUploadingNotePhoto(true)
-          if (!user) throw new TimelinePhotoError()
-          const idToken = await user.getIdToken()
-          return fetch('/api/upload?type=note', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-            body: JSON.stringify({
-              base64: notePhoto.base64,
-              mediaType: notePhoto.mediaType,
-              dogId,
-            }),
-          })
-      } : null, photoUrl => addActivityNote(dogId, newNote.trim(), photoUrl, newNoteDate))
+      await saveNoteWithPhoto(!!notePhoto, () => addActivityNote(dogId, newNote.trim(), newNoteDate))
       const n = await getActivityNotes(dogId)
       setNotes(n)
       setNewNote('')

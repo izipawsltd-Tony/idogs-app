@@ -1,24 +1,29 @@
 import { describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { saveNoteWithPhoto, TimelinePhotoError } from './timelineNoteSave'
 
+const src = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
+
 describe('Timeline photo persistence', () => {
-  it.each([401, 403, 500, 504])('does not write a photo-less note after upload HTTP %s', async status => {
+  it('rejects an attached photo before any note write', async () => {
     const save = vi.fn()
-    await expect(saveNoteWithPhoto(async () => new Response('', { status }), save)).rejects.toBeInstanceOf(TimelinePhotoError)
+    await expect(saveNoteWithPhoto(true, save)).rejects.toBeInstanceOf(TimelinePhotoError)
     expect(save).not.toHaveBeenCalled()
   })
-  it('does not write after a network failure or malformed success', async () => {
-    for (const upload of [async (): Promise<Response> => { throw new Error('offline') }, async () => Response.json({success:true}), async () => Response.json({fileUrl:'javascript:alert(1)'})]) {
-      const save = vi.fn()
-      await expect(saveNoteWithPhoto(upload, save)).rejects.toBeInstanceOf(TimelinePhotoError)
-      expect(save).not.toHaveBeenCalled()
-    }
+  it('tells the user the draft and photo are retained and how to save text only', () => {
+    expect(new TimelinePhotoError().message).toMatch(/still here/)
+    expect(new TimelinePhotoError().message).toMatch(/remove the photo/)
   })
-  it('persists the successful photo URL and supports deliberate text-only notes', async () => {
+  it('still saves a deliberate text-only note', async () => {
     const save = vi.fn().mockResolvedValue(undefined)
-    await saveNoteWithPhoto(async () => Response.json({fileUrl:'https://storage.googleapis.com/qa/photo.jpg'}), save)
-    expect(save).toHaveBeenLastCalledWith('https://storage.googleapis.com/qa/photo.jpg')
-    await saveNoteWithPhoto(null, save)
-    expect(save).toHaveBeenLastCalledWith(undefined)
+    await saveNoteWithPhoto(false, save)
+    expect(save).toHaveBeenCalledTimes(1)
+  })
+  it('no client caller uploads a note photo or persists a note photoUrl', () => {
+    for (const path of ['../pages/DogDetailPage.tsx', '../pages/LittersPage.tsx']) {
+      expect(src(path)).not.toContain('/api/upload?type=note')
+    }
+    expect(src('./db.ts')).not.toMatch(/\.\.\.\(photoUrl \? \{ photoUrl \} : \{\}\)/)
   })
 })

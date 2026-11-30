@@ -934,7 +934,9 @@ export async function getActivityNotes(
   })
 }
 
-export async function addActivityNote(dogId: string, note: string, photoUrl?: string, noteDate?: string): Promise<string> {
+// IGV1-PRIVATE-CONTAINMENT-01: new notes never carry a photoUrl — the only
+// note-photo storage path published the file (see timelineNoteSave.ts).
+export async function addActivityNote(dogId: string, note: string, noteDate?: string): Promise<string> {
   const ref = await addDoc(collection(db, 'activityNotes'), {
     dogId, note, createdBy: uid(), createdAt: serverTimestamp(),
     // FIX (missing feature: no way to backdate an Activity Note): users
@@ -944,7 +946,6 @@ export async function addActivityNote(dogId: string, note: string, photoUrl?: st
     // provided — is the date the EVENT actually happened, and is what
     // the Timeline should sort/display by for this note.
     ...(noteDate ? { noteDate } : {}),
-    ...(photoUrl ? { photoUrl } : {}),
   })
   return ref.id
 }

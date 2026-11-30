@@ -1,22 +1,16 @@
 export class TimelinePhotoError extends Error {
-  constructor() { super('Photo upload failed. Your note and selected photo are still here. Please retry.') }
+  constructor() { super('Timeline photos are temporarily unavailable. Your note and selected photo are still here — remove the photo to save the note as text only.') }
 }
 
-// Do not commit a text-only note when the user explicitly attached a photo.
+// IGV1-PRIVATE-CONTAINMENT-01: Timeline/Activity Note photos are private,
+// but the only existing note-photo storage path published them. Until a
+// private delivery path exists, an attached photo is rejected before any
+// upload or note write. Never commit a text-only note when the user
+// explicitly attached a photo — they must remove it and save again.
 export async function saveNoteWithPhoto(
-  uploadPhoto: (() => Promise<Response>) | null,
-  saveNote: (photoUrl?: string) => Promise<unknown>,
+  hasPhoto: boolean,
+  saveNote: () => Promise<unknown>,
 ) {
-  let photoUrl: string | undefined
-  if (uploadPhoto) {
-    try {
-      const response = await uploadPhoto()
-      if (!response.ok) throw new TimelinePhotoError()
-      const data = await response.json()
-      const url = new URL(data.fileUrl)
-      if (url.protocol !== 'https:') throw new TimelinePhotoError()
-      photoUrl = url.href
-    } catch { throw new TimelinePhotoError() }
-  }
-  await saveNote(photoUrl)
+  if (hasPhoto) throw new TimelinePhotoError()
+  await saveNote()
 }

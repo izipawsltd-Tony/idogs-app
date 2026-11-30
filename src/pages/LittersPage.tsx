@@ -4,7 +4,7 @@ import {
   getLitters, getDogs, createLitter, updateLitter, deleteLitterServer, removePuppyFromLitter, createLitterPuppyAtomic, updateDog, transferDogOwnership,
   getShowcaseForLitter, createShowcase, setShowcaseEnabled, updateShowcasePuppy, DEFAULT_SHOWCASE_PUPPY_ENTRY,
   rotateShowcaseShare, updateShowcaseShare, uploadShowcaseMediaDirect, updateShowcaseMediaOrder, getShowcaseMediaUrls, getEnquiriesForLitter, reconcileLitterPuppy,
-  managePrivateDogAccess, addActivityNote, type PrivateDogAccessGrant,
+  managePrivateDogAccess, type PrivateDogAccessGrant,
 } from '../lib/db'
 import type { SignedMediaItem } from '../lib/db'
 import { doc, collection, getDoc } from 'firebase/firestore'
@@ -1700,7 +1700,6 @@ function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
   const [alsoTimeline, setAlsoTimeline] = useState(false)
   const [timelineNote, setTimelineNote] = useState('')
   const [timelineDate, setTimelineDate] = useState(() => new Date().toISOString().slice(0, 10))
-  const { user } = useAuth()
   const photoInputRef = useRef<HTMLInputElement>(null)
   const videoInputRef = useRef<HTMLInputElement>(null)
 
@@ -1736,7 +1735,7 @@ function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
     }
     setUploading(kind)
     try {
-      // Compress the photo ONCE; reuse the base64 for showcase + timeline.
+      // Compress the photo once for the showcase upload.
       let photoBase64: string | null = null
       if (kind === 'photo') {
         photoBase64 = (await prepareImageForUpload(file)).base64
@@ -1747,26 +1746,12 @@ function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
       applyResult(result)
       toast(`${kind === 'photo' ? 'Photo' : 'Video'} added`)
 
-      // Optionally mirror the photo onto the puppy's Timeline. Second
-      // upload (different storage), reuses base64. Never rolls back showcase.
-      if (kind === 'photo' && alsoTimeline && timelineNote.trim() && photoBase64) {
-        try {
-          const idToken = await user?.getIdToken()
-          let photoUrl: string | undefined
-          const up = await fetch('/api/upload?type=note', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-            body: JSON.stringify({ base64: photoBase64, mediaType: 'image/jpeg', dogId: puppy.id }),
-          })
-          if (up.ok) photoUrl = (await up.json()).fileUrl
-          await addActivityNote(puppy.id, timelineNote.trim(), photoUrl, timelineDate)
-          toast('Also added to timeline')
-          setAlsoTimeline(false)
-          setTimelineNote('')
-          setTimelineDate(new Date().toISOString().slice(0, 10))
-        } catch {
-          toast('Photo added to showcase, but timeline note failed — add it from the dog page', 'info')
-        }
+      // IGV1-PRIVATE-CONTAINMENT-01: the Timeline mirror would store a
+      // private note photo via a path that published it, so it is not
+      // attempted. Never save the note text-only in its place — the draft
+      // stays here. Never rolls back showcase.
+      if (kind === 'photo' && alsoTimeline && timelineNote.trim()) {
+        toast('Photo added to showcase. Timeline photos are temporarily unavailable, so no timeline note was saved — your note is still here.', 'info')
       }
     } catch (err) {
       toast(err instanceof Error && err.message ? err.message : `Failed to upload ${kind}`, 'error')
