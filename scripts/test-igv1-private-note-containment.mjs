@@ -62,11 +62,8 @@ for (const query of [{}, { type: 'profile' }]) {
 
 const src = readFileSync(new URL('../api/upload.js', import.meta.url), 'utf8')
 check('api/upload.js no longer has a notes/ Storage path', !/\/notes\//.test(src))
-check('api/upload.js calls makePublic() exactly once (the intentional profile photo)', (src.match(/makePublic\(\)/g) || []).length === 1)
-check('the note rejection precedes the bucket-config check and token verification',
-  src.indexOf("'PRIVATE_NOTE_PHOTO_UNAVAILABLE'") > 0
-  && src.indexOf("'PRIVATE_NOTE_PHOTO_UNAVAILABLE'") < src.indexOf('requireStorageBucket()')
-  && src.indexOf("'PRIVATE_NOTE_PHOTO_UNAVAILABLE'") < src.indexOf('verifyIdToken'))
+// Zero provider calls for ?type=note, and the profile path's single
+// makePublic(), are covered at runtime in scripts/upload-private-note.test.js.
 
 for (const path of ['../src/pages/DogDetailPage.tsx', '../src/pages/LittersPage.tsx']) {
   check(`${path} no longer uploads Timeline photos via ?type=note`, !readFileSync(new URL(path, import.meta.url), 'utf8').includes('/api/upload?type=note'))

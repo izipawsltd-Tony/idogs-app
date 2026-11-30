@@ -35,7 +35,8 @@ import {
 } from '../lib/matingEstimate'
 import { remindersLinkedToHeatCycle } from '../lib/heatCycleReminders'
 import { prepareImageForUpload } from '../lib/imageCompression'
-import { saveNoteWithPhoto, TimelinePhotoError } from '../lib/timelineNoteSave'
+import { saveNoteWithPhoto, TimelinePhotoError, noteStoryEvent } from '../lib/timelineNoteSave'
+import LegacyNotePhotoUnavailable from '../components/ui/LegacyNotePhotoUnavailable'
 import PhotoUpload from '../components/ui/PhotoUpload'
 import RecoveredDogHistory from '../components/ui/RecoveredDogHistory'
 import AIScan from '../components/ui/AIScan'
@@ -3069,7 +3070,7 @@ type StoryEvent = {
   icon: string
   title: string
   detail?: string
-  photoUrl?: string
+  legacyPhotoUnavailable?: boolean
   kind: 'birth' | 'vaccine' | 'worming' | 'health' | 'stage' | 'transfer' | 'note'
 }
 
@@ -3142,7 +3143,7 @@ function buildStoryEvents(dog: Dog, vaccines: VaccineRecord[], wormings: Worming
     // Timeline ordering/display, not createdAt (the date the note record
     // was saved) — falls back to createdAt for notes added before this
     // field existed.
-    events.push({ date: n.noteDate || n.createdAt, id: n.id, icon: '📝', title: n.note, photoUrl: n.photoUrl, kind: 'note' })
+    events.push(noteStoryEvent(n))
   })
 
   events.push(...getPastMilestoneEvents(dog.dateOfBirth, dog.createdAt))
@@ -3257,16 +3258,7 @@ function TimelineTab({ dog, notes, newNote, setNewNote, newNoteDate, setNewNoteD
                   {e.icon}
                 </div>
                 <div className="card" style={{ padding: '12px 16px' }}>
-                  {e.photoUrl && (
-                    <img
-                      src={e.photoUrl}
-                      alt=""
-                      style={{
-                        width: '100%', maxHeight: 320, objectFit: 'contain',
-                        background: 'var(--sand)', borderRadius: 8, marginBottom: 10,
-                      }}
-                    />
-                  )}
+                  {e.legacyPhotoUnavailable && <LegacyNotePhotoUnavailable />}
                   <div style={{ fontSize: 14, color: 'var(--dark)', lineHeight: 1.6, marginBottom: 4 }}>{e.title}</div>
                   {e.detail && <div style={{ fontSize: 13, color: 'var(--mid)', marginBottom: 4 }}>{e.detail}</div>}
                   {editingId === e.id ? (
