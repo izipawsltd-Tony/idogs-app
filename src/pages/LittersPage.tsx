@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   getLitters, getDogs, createLitter, updateLitter, deleteLitterServer, removePuppyFromLitter, createLitterPuppyAtomic, updateDog, transferDogOwnership,
   getShowcaseForLitter, createShowcase, setShowcaseEnabled, updateShowcasePuppy, DEFAULT_SHOWCASE_PUPPY_ENTRY,
-  rotateShowcaseShare, updateShowcaseShare, uploadShowcaseMediaDirect, updateShowcaseMediaOrder, getShowcaseMediaUrls, getEnquiriesForLitter, reconcileLitterPuppy,
+  rotateShowcaseShare, updateShowcaseShare, updateShowcaseMediaOrder, getShowcaseMediaUrls, getEnquiriesForLitter, reconcileLitterPuppy,
   managePrivateDogAccess, type PrivateDogAccessGrant,
 } from '../lib/db'
 import type { SignedMediaItem } from '../lib/db'
@@ -18,7 +18,9 @@ import { useShowcaseRequestGuard } from '../hooks/useShowcaseRequestGuard'
 import { sendTransferEmail } from '../lib/email'
 import { describeTransferFailure } from '../lib/transferError'
 import { emitDogUsageChanged } from '../lib/dogUsageEvents'
-import { prepareImageForUpload, MAX_VIDEO_UPLOAD_BYTES, ImageCompressionError } from '../lib/imageCompression'
+import { MAX_VIDEO_UPLOAD_BYTES, ImageCompressionError } from '../lib/imageCompression'
+import { uploadPuppyShowcaseMedia } from '../lib/puppyShowcaseUpload'
+import ShowcasePhotoTimelineGuidance from '../components/ui/ShowcasePhotoTimelineGuidance'
 import { centsToMoneyText, parseMoneyLive, parseMoneyCommit } from '../lib/showcaseMoney'
 import { describeSaleAvailabilitySaveFailure } from '../lib/saleAvailabilityError'
 import { enquiryMatchesReservation, hasConflictingReservation, buildAssignBuyerUpdate, buildAssignBuyerConfirmMessage, toFirestoreAssignBuyerUpdate } from '../lib/assignBuyer'
@@ -1697,9 +1699,6 @@ function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [photos, setPhotos] = useState<SignedMediaItem[]>([])
   const [videos, setVideos] = useState<SignedMediaItem[]>([])
-  const [alsoTimeline, setAlsoTimeline] = useState(false)
-  const [timelineNote, setTimelineNote] = useState('')
-  const [timelineDate, setTimelineDate] = useState(() => new Date().toISOString().slice(0, 10))
   const photoInputRef = useRef<HTMLInputElement>(null)
   const videoInputRef = useRef<HTMLInputElement>(null)
 
@@ -1735,24 +1734,9 @@ function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
     }
     setUploading(kind)
     try {
-      // Compress the photo once for the showcase upload.
-      let photoBase64: string | null = null
-      if (kind === 'photo') {
-        photoBase64 = (await prepareImageForUpload(file)).base64
-      }
-      const result = kind === 'photo'
-        ? await uploadShowcaseMediaDirect(puppy.id, 'photo', photoBase64!, 'image/jpeg')
-        : await uploadShowcaseMediaDirect(puppy.id, 'video', file, file.type || 'video/mp4')
+      const result = await uploadPuppyShowcaseMedia(puppy.id, file, kind)
       applyResult(result)
       toast(`${kind === 'photo' ? 'Photo' : 'Video'} added`)
-
-      // IGV1-PRIVATE-CONTAINMENT-01: the Timeline mirror would store a
-      // private note photo via a path that published it, so it is not
-      // attempted. Never save the note text-only in its place — the draft
-      // stays here. Never rolls back showcase.
-      if (kind === 'photo' && alsoTimeline && timelineNote.trim()) {
-        toast('Photo added to showcase. Timeline photos are temporarily unavailable, so no timeline note was saved — your note is still here.', 'info')
-      }
     } catch (err) {
       toast(err instanceof Error && err.message ? err.message : `Failed to upload ${kind}`, 'error')
     } finally {
@@ -1823,34 +1807,7 @@ function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
     <div>
       <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--mid)', marginBottom: 6 }}>Photos {photos.length > 0 && `(${photos.length})`}</div>
       <MediaRow kind="photo" items={photos} />
-      <div style={{ marginBottom: 8 }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--mid)', cursor: 'pointer' }}>
-          <input type="checkbox" checked={alsoTimeline} disabled={disabled || uploading !== null} onChange={e => setAlsoTimeline(e.target.checked)} />
-          Also add the next photo to this puppy's timeline
-        </label>
-        {alsoTimeline && (
-          <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <textarea
-              value={timelineNote}
-              onChange={e => setTimelineNote(e.target.value)}
-              placeholder="Timeline note (required) — e.g. First day exploring the garden"
-              rows={2}
-              disabled={disabled || uploading !== null}
-              style={{ fontSize: 13, padding: 6, borderRadius: 6, border: '1px solid var(--line)', resize: 'vertical' }}
-            />
-            <input
-              type="date"
-              value={timelineDate}
-              onChange={e => setTimelineDate(e.target.value)}
-              disabled={disabled || uploading !== null}
-              style={{ fontSize: 13, padding: 6, borderRadius: 6, border: '1px solid var(--line)', width: 'fit-content' }}
-            />
-            {!timelineNote.trim() && (
-              <span style={{ fontSize: 11, color: 'var(--mid)' }}>Add a note — the photo goes to the timeline when you upload it.</span>
-            )}
-          </div>
-        )}
-      </div>
+      <ShowcasePhotoTimelineGuidance />
       <input ref={photoInputRef} type="file" accept="image/*,.heic,.heif" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) handleUpload(f, 'photo'); e.target.value = '' }} />
       <button type="button" className="btn btn-secondary btn-sm" disabled={disabled || uploading !== null} onClick={() => photoInputRef.current?.click()} style={{ marginBottom: 14 }}>
         {uploading === 'photo' ? <span className="spinner" /> : '+ Add photo'}
