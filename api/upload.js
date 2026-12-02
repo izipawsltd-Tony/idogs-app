@@ -4,9 +4,10 @@
 // one function to stay within Vercel's Hobby plan limit of 12 serverless
 // functions. Differentiated via ?type= query param:
 //
-//   ?type=profile (default) — dog's profile picture. Fixed path
-//     (dogs/{uid}/{dogId}/profile.{ext}), OVERWRITES on every call,
-//     and updates the dog's `profilePhoto` field in Firestore.
+//   ?type=profile (default) — dog's profile picture. PRIVATE object at a
+//     fresh path (dogs/{uid}/{dogId}/profile/{uuid}.{ext}); records only
+//     `profilePhotoPath`/`profilePhotoVersion` on the dog (never a URL) and
+//     replaces the previous private photo. Served via api/dog-profile-photo.js.
 //
 //   ?type=note — formerly a photo attached to an ActivityNote
 //     (timeline/story entry), stored with makePublic(). Timeline photos
@@ -29,6 +30,9 @@ import { requireStorageBucket, logConfigError } from './_lib/require-config.js'
 import { logSanitizedError } from './_lib/http-helpers.js'
 import { canAddDogRecord } from './_lib/dog-access.js'
 import { processImageForStorage, ImagePipelineError } from './_lib/image-pipeline.js'
+import { createPrivateProfilePhoto, deleteSupersededProfilePhoto, discardObjectQuietly } from './_lib/public-media-delivery.js'
+
+class ProfileUploadDenied extends Error {}
 
 // Bounded staging-isolation safety patch: storageBucket is intentionally
 // NOT passed here anymore — it used to fall back to
@@ -144,21 +148,39 @@ export default async function handler(req, res) {
       throw err
     }
 
-    // ── Profile photo: fixed path, overwrites on every call, updates dog.profilePhoto ──
-    const filePath = `dogs/${uid}/${dogId}/profile.${ext}`
-    const file = bucket.file(filePath)
-
-    await file.save(buffer, { metadata: { contentType: finalMediaType } })
-    await file.makePublic()
-
-    const fileUrl = `https://storage.googleapis.com/${bucket.name}/${filePath}?t=${Date.now()}`
-
-    await db.collection('dogs').doc(dogId).update({
-      profilePhoto: fileUrl,
-      updatedAt: new Date(),
+    // ── Profile photo: PRIVATE from the first creation request (IGV1-PUBLIC-
+    // MEDIA-LOCAL-01). A fresh object per upload; only a path locator and
+    // the authoritative generation are recorded on the dog — never a URL.
+    // Viewers go through /api/dog-profile-photo (see public-media-delivery.js).
+    // Legacy dogs.profilePhoto URLs are left exactly as they are.
+    const { path: privatePath, generation } = await createPrivateProfilePhoto({
+      bucket, uid, dogId, buffer, mediaType: finalMediaType, ext,
     })
 
-    return res.status(200).json({ success: true, fileUrl })
+    // Authorization is re-read inside the transaction so a transfer or
+    // restriction that landed during the upload still wins; the previous
+    // private path is read in the same transaction so concurrent uploads
+    // never delete each other's new object.
+    const dogRef = db.collection('dogs').doc(dogId)
+    let previousPath
+    try {
+      previousPath = await db.runTransaction(async tx => {
+        const fresh = await tx.get(dogRef)
+        if (!fresh.exists || !canAddDogRecord(fresh.data(), uid)) throw new ProfileUploadDenied()
+        tx.update(dogRef, { profilePhotoPath: privatePath, profilePhotoVersion: generation, updatedAt: new Date() })
+        return fresh.data().profilePhotoPath
+      })
+    } catch (err) {
+      await discardObjectQuietly(bucket, privatePath)
+      if (err instanceof ProfileUploadDenied) {
+        return res.status(403).json({ error: 'Not authorized to upload photos for this dog' })
+      }
+      throw err
+    }
+
+    await deleteSupersededProfilePhoto({ bucket, dogId, previousPath, currentPath: privatePath })
+
+    return res.status(200).json({ success: true, profilePhotoPath: privatePath, profilePhotoVersion: generation })
   } catch (err) {
     // Round 19: never echo String(err) (a GCS SDK error can embed the
     // bucket/file path) to the client, and log only a fixed operation

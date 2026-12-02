@@ -35,6 +35,9 @@ import { getAuth } from 'firebase-admin/auth'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 import { capForPlan, getOwnedActiveDogsSorted } from './_lib/dog-cap.js'
 import { computeEffectivePlan, hasValidInternalEntitlement } from './_lib/entitlements.js'
+import { getStorage } from 'firebase-admin/storage'
+import { requireStorageBucket } from './_lib/require-config.js'
+import { applyDeliveryHeaders, mintProfilePhotoGrant } from './_lib/public-media-delivery.js'
 
 if (!getApps().length) {
   initializeApp({
@@ -93,17 +96,31 @@ export default async function handler(req, res) {
   try {
     if (action === 'check') {
       const dogsSnap = await buildQuery().get()
+      // The entitlement here IS the query above (verified buyer email +
+      // still 'transferred'), re-run on every call. A short-lived pinned link
+      // is minted per dog for THIS claimant only, so it works with no usable
+      // Passport ID; the response is no-store and nothing is persisted.
+      const bucketName = requireStorageBucket()
+      const bucket = bucketName ? getStorage().bucket(bucketName) : null
       const dogs = []
-      dogsSnap.forEach(d => {
+      for (const d of dogsSnap.docs || []) {
         const data = d.data()
+        let profilePhoto = null
+        if (bucket && data.profilePhotoPath) {
+          try { profilePhoto = await mintProfilePhotoGrant({ bucket, dogId: d.id, dog: data }) } catch { profilePhoto = null }
+        }
+        // Valid legacy fallback (stored public URL) when there is no usable
+        // private photo; never the Passport-keyed route here.
+        if (!profilePhoto && typeof data.profilePhoto === 'string' && data.profilePhoto) profilePhoto = data.profilePhoto
         dogs.push({
           id: d.id,
           name: data.name,
           breed: data.breed,
-          profilePhoto: data.profilePhoto || null,
+          profilePhoto,
           transferredAt: data.transferredAt,
         })
-      })
+      }
+      applyDeliveryHeaders(res, 'private, no-store')
       return res.status(200).json({ dogs })
     }
 

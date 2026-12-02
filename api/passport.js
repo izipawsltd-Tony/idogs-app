@@ -27,6 +27,7 @@ import { initializeApp, getApps, cert } from 'firebase-admin/app'
 import { getFirestore } from 'firebase-admin/firestore'
 import { checkRateLimit, getClientIp, hashClientKey } from './_lib/rate-limit.js'
 import { logSanitizedError } from './_lib/http-helpers.js'
+import { dogProfilePhotoForResponse, resolvePublicPassportDog } from './_lib/public-media-delivery.js'
 
 if (!getApps().length) {
   initializeApp({
@@ -68,18 +69,17 @@ export default async function handler(req, res) {
   const timing = []
   const mark = name => timing.push(`${name};dur=${Date.now() - t0}`)
   try {
-    const dogsSnap = await db.collection('dogs')
-      .where('passportId', '==', passportId)
-      .limit(1)
-      .get()
+    // Shared with api/dog-profile-photo.js so the photo route and this page
+    // can never disagree about which Passport is publicly resolvable.
+    const resolved = await resolvePublicPassportDog(db, passportId)
 
     mark('dog')
-    if (dogsSnap.empty) {
+    if (!resolved) {
       return res.status(404).json({ error: 'Passport not found' })
     }
 
-    const dogDoc = dogsSnap.docs[0]
-    const dogData = dogDoc.data()
+    const dogDoc = { id: resolved.id }
+    const dogData = resolved.data
 
     // Explicit public allowlist (ADR-002 Phase A) — never the raw
     // document. Deliberately excludes: microchip, ankc/pedigree
@@ -95,7 +95,10 @@ export default async function handler(req, res) {
       dateOfBirth: dogData.dateOfBirth,
       colour: dogData.colour,
       lifeStage: dogData.lifeStage,
-      profilePhoto: dogData.profilePhoto || null,
+      // Private-delivery route (api/dog-profile-photo.js, keyed by this same
+      // passportId) when a private photo is recorded; otherwise the legacy
+      // stored URL, unchanged. Never a signed link.
+      profilePhoto: dogProfilePhotoForResponse(dogDoc.id, dogData),
       passportId: dogData.passportId,
       status: dogData.status || null,
       // Same read-time legacy fallback used throughout the app (see

@@ -3,8 +3,8 @@
 // Timeline/Activity Note photos are private, but api/upload.js?type=note
 // stored them with makePublic(). The note type is now rejected before
 // config, auth, Firestore or Storage — including from already-open old
-// clients that still send ?type=note — while the intentionally public
-// profile-photo callers (no type, or exactly 'profile') are unchanged.
+// clients that still send ?type=note — while the profile-photo callers (no
+// type, or exactly 'profile') still pass the type gate.
 //
 // Fully offline and synthetic: FIREBASE_STORAGE_BUCKET is deliberately
 // unset, so any request that got past the type gate stops at the
@@ -62,8 +62,8 @@ for (const query of [{}, { type: 'profile' }]) {
 
 const src = readFileSync(new URL('../api/upload.js', import.meta.url), 'utf8')
 check('api/upload.js no longer has a notes/ Storage path', !/\/notes\//.test(src))
-// Zero provider calls for ?type=note, and the profile path's single
-// makePublic(), are covered at runtime in scripts/upload-private-note.test.js.
+// Zero provider calls for ?type=note, and the profile path's private (no
+// makePublic) storage, are covered at runtime in scripts/upload-private-note.test.js.
 
 for (const path of ['../src/pages/DogDetailPage.tsx', '../src/pages/LittersPage.tsx']) {
   check(`${path} no longer uploads Timeline photos via ?type=note`, !readFileSync(new URL(path, import.meta.url), 'utf8').includes('/api/upload?type=note'))

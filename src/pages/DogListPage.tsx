@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { getDogs, getHealthTests } from '../lib/db'
 import { getDogAge, LIFE_STAGE_EMOJI, LIFE_STAGE_LABELS, calculateLifeStage } from '../lib/utils'
+import { useDogProfilePhotoSrc } from '../lib/dogProfileMedia'
 import { useAuth } from '../hooks/useAuth'
 import { useRequestGuard } from '../hooks/useRequestGuard'
 import type { CoverageType } from '../lib/reports'
@@ -426,7 +427,8 @@ function DogCard({ dog }: { dog: Dog }) {
   // records/AI scans until the user upgrades or swaps it back to active.
   const isRestricted = dog.status === 'restricted'
   const actualStage = dog.isDeceased ? 'remembered' : calculateLifeStage(dog.dateOfBirth, dog.breed)
-  const profilePhoto = typeof dog.profilePhoto === 'string' ? dog.profilePhoto.trim() : ''
+  const { user: photoUser } = useAuth()
+  const profilePhoto = useDogProfilePhotoSrc(dog, photoUser)
   const [photoFailed, setPhotoFailed] = useState(false)
 
   useEffect(() => {

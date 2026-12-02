@@ -72,7 +72,7 @@ const { check, checkAsync, skip, summary } = makeChecker()
   check('maxBytesForLandingKind returns the video ceiling for video', maxBytesForLandingKind('video') === MAX_LANDING_VIDEO_BYTES)
   check('maxBytesForLandingKind returns the image ceiling for image (and any unrecognized kind, fail-closed to the SMALLER limit)', maxBytesForLandingKind('image') === MAX_LANDING_IMAGE_BYTES && maxBytesForLandingKind('bogus') === MAX_LANDING_IMAGE_BYTES)
 
-  check('publicStorageUrl produces the same stable googleapis.com shape api/upload.js already uses for public dog photos',
+  check('publicStorageUrl (LEGACY ONLY — kept for already-published public records) keeps its stable googleapis.com shape',
     publicStorageUrl('idogs-app-staging.firebasestorage.app', 'landing-media/hero/published/abc.jpg') ===
     'https://storage.googleapis.com/idogs-app-staging.firebasestorage.app/landing-media/hero/published/abc.jpg')
 
@@ -128,7 +128,8 @@ const { check, checkAsync, skip, summary } = makeChecker()
   const manageSrc = readFileSync(new URL('../api/manage-landing-media.js', import.meta.url), 'utf8')
   check('manage-landing-media.js requires Super Admin authorization', /requireSuperAdmin\(req, getAuth\)/.test(manageSrc))
   check('manage-landing-media.js validates slotId and restricts action to the three known values', /isValidSlotId\(slotId\)/.test(manageSrc) && /'publish'.*'remove'.*'cancel-draft'/.test(manageSrc.replace(/\n/g, ' ')))
-  check('publish() copies the draft to a FRESH published path before making it public — never overwrites the draft object in place', /draftFile\.copy\(publishedFile\)/.test(manageSrc) && /publishedFile\.makePublic\(\)/.test(manageSrc))
+  check('publish() copies the draft to a FRESH published path PRIVATELY — never overwrites the draft in place, never grants a public ACL (IGV1-PUBLIC-MEDIA-LOCAL-01)', /draftFile\.copy\(publishedFile, \{ predefinedAcl: 'private' \}\)/.test(manageSrc) && !/makePublic\(|allUsers/.test(manageSrc.replace(/^\s*\/\/.*$/gm, '')))
+  check('publish() persists a same-origin delivery route (never a signed or googleapis URL) plus the pinned generation', /landingPublishedRoute\(slotId, generation\)/.test(manageSrc) && /delivery: PRIVATE_DELIVERY/.test(manageSrc) && !/getSignedUrl|publicStorageUrl/.test(manageSrc.replace(/^\s*\/\/.*$/gm, '')))
   check('publish() deletes the OLD published object only AFTER the new published doc is committed (never before — preserves live media on failure)', (() => {
     const commitIdx = manageSrc.indexOf('await batch.commit()')
     const cleanupIdx = manageSrc.indexOf('deleteObjectQuietly(bucket, previousPublishedPath)')
@@ -539,7 +540,8 @@ if (process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HO
 
     await checkAsync('publish: promotes the draft to published (200)', async () => {
       const res = await manage('publish', slotId, admin.idToken)
-      return res.statusCode === 200 && res.body.published.slotId === slotId && res.body.published.url.startsWith('https://storage.googleapis.com/')
+      return res.statusCode === 200 && res.body.published.slotId === slotId && res.body.published.url.startsWith('/api/published-landing-media?slotId=') &&
+        res.body.published.delivery === 'private-signed' && !/googleapis|X-Goog/.test(JSON.stringify(res.body.published))
     })
 
     await checkAsync('after publish: the draft is cleared (state no longer shows an unpublished draft for this slot)', async () => {
@@ -547,27 +549,15 @@ if (process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HO
       return res.body.slots[slotId].draft === null && res.body.slots[slotId].published !== null
     })
 
-    await checkAsync('publish() actually calls makePublic() on the new object (verified via source above); the object\'s real public-readability is confirmed structurally, not against the emulator', async () => {
-      // The Firebase Storage emulator prints its own explicit warning
-      // when this runs: "Cloud Storage ACLs are not supported in the
-      // Storage Emulator. All related methods will succeed, but have no
-      // effect." — makePublic() and getMetadata().acl are both no-ops
-      // there, so there is no way to observe real public-ACL state
-      // against the emulator (the same class of platform gap
-      // test-direct-media-upload.mjs already documents for signed-URL
-      // PUT). The source-level check earlier in this file
-      // ("publish() copies the draft to a FRESH published path before
-      // making it public") already proves makePublic() is called in the
-      // right place; this just confirms the call didn't throw.
-      const stateRes = await getState(admin.idToken)
-      const publishedUrl = stateRes.body.slots[slotId].published.url
-      const publishedPath = decodeURIComponent(new URL(publishedUrl).pathname.split('/').slice(2).join('/'))
+    await checkAsync('publish(): the published object exists at the record\'s own private path (the record, not its URL, is the locator)', async () => {
+      const publishedSnap = await seedDb.collection(LANDING_MEDIA_PUBLISHED_COLLECTION).doc(slotId).get()
+      const publishedPath = publishedSnap.data()?.path
       const [exists] = await bucket.file(publishedPath).exists()
-      return exists === true
+      return exists === true && /^landing-media\/digital-passport\/published\/[0-9a-f-]{36}\.webp$/.test(publishedPath)
     })
     skip(
-      'The published object is verified as genuinely public (real ACL check) against a live Storage bucket',
-      'confirmed directly in this environment: the Firebase Storage emulator prints "Cloud Storage ACLs are not supported in the Storage Emulator. All related methods will succeed, but have no effect." — makePublic() and getMetadata().acl are both no-ops there. This is a Storage-emulator platform gap, not a gap in this endpoint\'s own logic (see manage-landing-media.js\'s own source-level check above, which does verify draftFile.copy() + publishedFile.makePublic() are both actually called).'
+      'The published object is verified as genuinely private (real ACL check) against a live Storage bucket',
+      'the Firebase Storage emulator does not support Cloud Storage ACLs ("All related methods will succeed, but have no effect"), so real ACL state cannot be observed here. Offline coverage is the source-level no-makePublic/predefinedAcl private check above plus scripts/public-media-delivery.test.js; confirm on a staging bucket.'
     )
 
     // ── remove/fallback ──

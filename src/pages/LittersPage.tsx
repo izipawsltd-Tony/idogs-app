@@ -10,6 +10,7 @@ import type { SignedMediaItem } from '../lib/db'
 import { doc, collection, getDoc } from 'firebase/firestore'
 import { db } from '../lib/firebase'
 import { formatDate, formatDateTime, isEligibleSireDog, isEligibleDamDog, isDogTransferred, parseDobStrict, getEffectivePlanClient } from '../lib/utils'
+import { useDogProfilePhotoSrc } from '../lib/dogProfileMedia'
 import type { Litter, Dog, ToastMessage, LitterShowcase, ShowcaseAvailability, ShowcaseEnquiry, MediaItem } from '../types'
 import { useAuth } from '../hooks/useAuth'
 import { puppyShareUrl } from '../lib/puppyUpdates'
@@ -1371,13 +1372,7 @@ export default function LittersPage({ toast, dismissAll }: Props) {
                               <div key={puppy.id} className="puppy-list-card" style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', overflow: 'hidden', background: 'var(--white)' }}>
                                 {/* Puppy row */}
                                 <div className="puppy-list-row">
-                                  <div style={{
-                                    width: 36, height: 36, borderRadius: '50%',
-                                    background: puppy.profilePhoto ? `url(${puppy.profilePhoto}) center/cover` : 'var(--brand-50)',
-                                    display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, flexShrink: 0,
-                                  }}>
-                                    {!puppy.profilePhoto && (collarMatch ? COLLAR_EMOJI[collarMatch[1]] || '🐶' : '🐶')}
-                                  </div>
+                                  <PuppyAvatar puppy={puppy} fallback={collarMatch ? COLLAR_EMOJI[collarMatch[1]] || '🐶' : '🐶'} />
                                   <div className="puppy-list-info">
                                     <div className="puppy-list-name">{puppy.name}</div>
                                     <div className="puppy-list-meta">
@@ -1688,6 +1683,20 @@ export default function LittersPage({ toast, dismissAll }: Props) {
 // page's own `dogs` state stays roughly in sync for that purpose, without
 // this component needing to manage two divergent sources of truth for
 // the same gallery.
+function PuppyAvatar({ puppy, fallback }: { puppy: Dog; fallback: string }) {
+  const { user } = useAuth()
+  const photo = useDogProfilePhotoSrc(puppy, user)
+  return (
+    <div style={{
+      width: 36, height: 36, borderRadius: '50%',
+      background: photo ? `url(${photo}) center/cover` : 'var(--brand-50)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, flexShrink: 0,
+    }}>
+      {!photo && fallback}
+    </div>
+  )
+}
+
 function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
   puppy: Dog
   disabled: boolean

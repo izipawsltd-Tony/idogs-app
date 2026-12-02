@@ -38,6 +38,7 @@ import { prepareImageForUpload } from '../lib/imageCompression'
 import { saveNoteWithPhoto, TimelinePhotoError, noteStoryEvent } from '../lib/timelineNoteSave'
 import LegacyNotePhotoUnavailable from '../components/ui/LegacyNotePhotoUnavailable'
 import PhotoUpload from '../components/ui/PhotoUpload'
+import { useDogProfilePhotoSrc } from '../lib/dogProfileMedia'
 import RecoveredDogHistory from '../components/ui/RecoveredDogHistory'
 import AIScan from '../components/ui/AIScan'
 import { sendTransferEmail } from '../lib/email'
@@ -1110,21 +1111,12 @@ export default function DogDetailPage({ toast }: Props) {
 
       {/* Dog header */}
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 20, marginTop: 16, marginBottom: 28 }}>
-        {historicalSnapshot ? (
-          <div style={{
-            width: 72, height: 72, borderRadius: '50%',
-            background: dog.profilePhoto ? `url(${dog.profilePhoto}) center/cover` : 'var(--green-light)',
-            border: '2px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: 28, flexShrink: 0,
-          }}>{!dog.profilePhoto && '🐕'}</div>
-        ) : (
-          <PhotoUpload
-            dogId={dog.id}
-            currentPhoto={dog.profilePhoto}
-            onUpload={url => setDog(prev => prev ? { ...prev, profilePhoto: url } : prev)}
-            toast={toast}
-          />
-        )}
+        <DogHeaderPhoto
+          dog={dog}
+          historical={Boolean(historicalSnapshot)}
+          onUpload={photo => setDog(prev => prev ? { ...prev, ...photo } : prev)}
+          toast={toast}
+        />
         <div style={{ flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 26, fontWeight: 600, color: 'var(--dark)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{dog.name}</h1>
@@ -1396,6 +1388,29 @@ export default function DogDetailPage({ toast }: Props) {
 }
 
 // ── TRANSFER MODAL ────────────────────────────────────────────
+
+// Header avatar. Its own component so the private-photo grant hook (used when
+// the dog has no usable Passport ID) respects hook order in the page above.
+function DogHeaderPhoto({ dog, historical, onUpload, toast }: {
+  dog: Dog
+  historical: boolean
+  onUpload: (photo: { profilePhotoPath: string; profilePhotoVersion: string }) => void
+  toast: Props['toast']
+}) {
+  const { user } = useAuth()
+  const photo = useDogProfilePhotoSrc(dog, user)
+  if (historical) {
+    return (
+      <div style={{
+        width: 72, height: 72, borderRadius: '50%',
+        background: photo ? `url(${photo}) center/cover` : 'var(--green-light)',
+        border: '2px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        fontSize: 28, flexShrink: 0,
+      }}>{!photo && '🐕'}</div>
+    )
+  }
+  return <PhotoUpload dogId={dog.id} currentPhoto={photo} onUpload={onUpload} toast={toast} />
+}
 
 function TransferModal({
   dogName,
