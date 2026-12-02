@@ -117,6 +117,13 @@ export default function LandingPage() {
                 <Link className="btn btn-primary" to="/signup">Start Free</Link>
                 <a className="btn btn-ghost" href="#howitworks">See How It Works</a>
               </div>
+              <div className="choose">
+                <p className="choose-lead">Owners keep health records, documents and a Digital Passport in one place. Breeders manage dogs and litters and share a Puppy Showcase.</p>
+                <nav className="choose-row" aria-label="Choose your path">
+                  <a className="choose-link" href="#for-owners">I'm a dog owner</a>
+                  <a className="choose-link" href="#for-breeders">I'm a breeder</a>
+                </nav>
+              </div>
               {launchActive && offerStatus ? (
                 <p className="price-note" data-testid="hero-launch-offer">
                   🎁 <strong>FREE Gift Voucher</strong> - 1 year of iDogs Plus for 100 dog owners &amp; dog breeders, no card needed. <LaunchCountdownLine status={offerStatus} />{' '}
@@ -785,6 +792,17 @@ const LV2_CSS = `
     .lv2-page .foot-cols{gap:30px;}
     .lv2-page .sticky-cta{display:block;}
     .lv2-page .final, .lv2-page footer{padding-bottom:90px;}
+  }
+  .lv2-page .choose { margin:22px 0 0; max-width:46ch; }
+  .lv2-page .choose-lead { margin:0 0 12px; font-size:16px; color:var(--on-forest); overflow-wrap:anywhere; }
+  .lv2-page .choose-row { display:flex; flex-wrap:wrap; gap:10px; }
+  .lv2-page .choose-link { display:inline-flex; align-items:center; justify-content:center; min-height:48px; min-width:0; padding:12px 20px; border:2px solid var(--on-forest); border-radius:999px; color:var(--on-forest); font-size:16px; font-weight:700; text-decoration:none; text-align:center; }
+  .lv2-page .choose-link:hover { background:var(--on-forest); color:var(--forest); }
+  .lv2-page .choose-link:focus-visible { outline:3px solid var(--brass); outline-offset:3px; background:var(--on-forest); color:var(--forest); }
+  @media (max-width:620px){
+    .lv2-page .hero .cta-row .btn { width:100%; min-height:56px; font-size:18px; }
+    .lv2-page .choose-row { flex-direction:column; }
+    .lv2-page .choose-link { width:100%; }
   }
   @media (max-width:390px){ .lv2-page .wrap{padding:0 18px;} .lv2-page .hero h1{font-size:33px;} }
 `
