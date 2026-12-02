@@ -30,7 +30,7 @@ import { requireStorageBucket, logConfigError } from './_lib/require-config.js'
 import { logSanitizedError } from './_lib/http-helpers.js'
 import { canAddDogRecord } from './_lib/dog-access.js'
 import { processImageForStorage, ImagePipelineError } from './_lib/image-pipeline.js'
-import { createPrivateProfilePhoto, deleteSupersededProfilePhoto, discardObjectQuietly } from './_lib/public-media-delivery.js'
+import { createPrivateProfilePhoto, deleteSupersededProfilePhoto, discardObjectQuietly, MAX_PROFILE_PHOTO_BYTES } from './_lib/public-media-delivery.js'
 
 class ProfileUploadDenied extends Error {}
 
@@ -146,6 +146,15 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: err.message, reason: err.code })
       }
       throw err
+    }
+
+    // The same-origin reader serves profile photos as function response bytes
+    // and refuses anything above MAX_PROFILE_PHOTO_BYTES (kept below Vercel's
+    // documented 4.5 MB body limit). Only the final PROCESSED profile output is
+    // bounded here, before any Storage write, so an accepted upload can always
+    // be displayed. Other upload paths and legacy photos are unaffected.
+    if (buffer.length > MAX_PROFILE_PHOTO_BYTES) {
+      return res.status(400).json({ error: `Profile photo exceeds the ${Math.floor(MAX_PROFILE_PHOTO_BYTES / (1024 * 1024))}MB limit`, reason: 'FILE_TOO_LARGE' })
     }
 
     // ── Profile photo: PRIVATE from the first creation request (IGV1-PUBLIC-

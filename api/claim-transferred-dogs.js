@@ -35,9 +35,7 @@ import { getAuth } from 'firebase-admin/auth'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 import { capForPlan, getOwnedActiveDogsSorted } from './_lib/dog-cap.js'
 import { computeEffectivePlan, hasValidInternalEntitlement } from './_lib/entitlements.js'
-import { getStorage } from 'firebase-admin/storage'
-import { requireStorageBucket } from './_lib/require-config.js'
-import { applyDeliveryHeaders, mintProfilePhotoGrant } from './_lib/public-media-delivery.js'
+import { applyDeliveryHeaders, dogProfilePhotoForResponse, parseProfilePath } from './_lib/public-media-delivery.js'
 
 if (!getApps().length) {
   initializeApp({
@@ -97,26 +95,24 @@ export default async function handler(req, res) {
     if (action === 'check') {
       const dogsSnap = await buildQuery().get()
       // The entitlement here IS the query above (verified buyer email +
-      // still 'transferred'), re-run on every call. A short-lived pinned link
-      // is minted per dog for THIS claimant only, so it works with no usable
-      // Passport ID; the response is no-store and nothing is persisted.
-      const bucketName = requireStorageBucket()
-      const bucket = bucketName ? getStorage().bucket(bucketName) : null
+      // still 'transferred'), re-run on every call. A private photo is shown
+      // through the stable same-origin Passport photo route (application
+      // bytes, re-authorized on every request) — never a native signed URL or
+      // storage locator. Dogs with no usable Passport ID or private photo keep
+      // the valid legacy stored URL, else null.
       const dogs = []
       for (const d of dogsSnap.docs || []) {
         const data = d.data()
-        let profilePhoto = null
-        if (bucket && data.profilePhotoPath) {
-          try { profilePhoto = await mintProfilePhotoGrant({ bucket, dogId: d.id, dog: data }) } catch { profilePhoto = null }
-        }
-        // Valid legacy fallback (stored public URL) when there is no usable
-        // private photo; never the Passport-keyed route here.
-        if (!profilePhoto && typeof data.profilePhoto === 'string' && data.profilePhoto) profilePhoto = data.profilePhoto
+        const profilePhoto = dogProfilePhotoForResponse(d.id, data)
         dogs.push({
           id: d.id,
           name: data.name,
           breed: data.breed,
           profilePhoto,
+          // Boolean only (never the locator): the app fetches the private
+          // thumbnail through the bearer dogId route, which re-derives this
+          // same verified-email pending-transfer entitlement.
+          hasPrivatePhoto: Boolean(parseProfilePath(data.profilePhotoPath, d.id)),
           transferredAt: data.transferredAt,
         })
       }

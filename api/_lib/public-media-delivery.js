@@ -7,9 +7,10 @@
 // creation request itself, never retried public). Nothing in Firestore ever
 // holds a signed/bearer URL — only a path (a locator) and, for display
 // cache-busting, a version. A viewer reaches the bytes through a same-origin
-// route that re-derives authorization on EVERY request and then redirects to
-// a short-lived read link pinned to the object's authoritative generation
-// and content type.
+// route that re-derives authorization on EVERY request. Published Landing
+// media then redirects to a short-lived read link pinned to the object's
+// authoritative generation and content type; dog profile photos (G09) are
+// instead served as same-origin application bytes (no URL leaves the server).
 //
 // TRUST: the dog document is user-writable (firestore.rules), so its
 // `profilePhotoPath` is treated purely as a LOCATOR. Whether an object may be
@@ -32,9 +33,10 @@ export const PRIVATE_DELIVERY = 'private-signed'
 // until they expire (<= the TTL below) and bytes already fetched/copied cannot
 // be recalled; the short TTLs bound that window. Bytes are served with a short
 // private object cache for the same reason.
-export const PROFILE_REDIRECT_TTL_MS = 60 * 1000
 export const LANDING_REDIRECT_TTL_MS = 2 * 60 * 1000
-export const OWNER_GRANT_TTL_MS = 60 * 1000
+// Profile photos are served as application bytes through the function, so the
+// response must stay safely below Vercel's 4.5 MB function response limit.
+export const MAX_PROFILE_PHOTO_BYTES = 3 * 1024 * 1024
 // The authorization response / redirect is never cached by browsers or CDNs.
 export const REDIRECT_CACHE_CONTROL = 'private, no-store'
 export const OBJECT_CACHE_CONTROL = 'private, max-age=60'
@@ -113,12 +115,15 @@ export async function resolvePublicPassportDog(db, passportId) {
   return { id: doc.id, data }
 }
 
-// Authenticated (owner / claimant) read of a dog's private photo: reads the
-// object's authoritative metadata, then mints a short-lived link pinned to
-// that generation and content type. Returns the URL or null (fail closed).
-// The caller has ALREADY established entitlement for this uid; the link is
-// only ever placed in that caller's no-store response, never persisted.
-export async function mintProfilePhotoGrant({ bucket, dogId, dog, ttlMs = OWNER_GRANT_TTL_MS }) {
+// Reads a dog's private profile photo as application bytes (same-origin
+// delivery; no URL of any kind leaves the server). Reads the object's
+// authoritative metadata, validates it, bounds the size BEFORE downloading,
+// then downloads exactly the validated generation. `dog.profilePhotoVersion`
+// (the generation recorded at upload) must agree with the object when
+// present. Returns {contentType, buffer} or null (fail closed); provider
+// errors propagate to the caller, which never retries. The caller has ALREADY
+// established eligibility/entitlement for this request.
+export async function readPrivateProfilePhoto({ bucket, dogId, dog, maxBytes = MAX_PROFILE_PHOTO_BYTES }) {
   const path = dog?.profilePhotoPath
   if (!parseProfilePath(path, dogId)) return null
   let metadata
@@ -129,7 +134,24 @@ export async function mintProfilePhotoGrant({ bucket, dogId, dog, ttlMs = OWNER_
   }
   const check = validateProfileObject({ dogId, path, metadata })
   if (!check.ok) return null
-  return signPinnedRead(bucket, path, { generation: check.generation, contentType: check.contentType, ttlMs })
+  const recorded = dog.profilePhotoVersion
+  if (typeof recorded === 'string' && GENERATION_RE.test(recorded) && recorded !== check.generation) return null
+  const size = typeof metadata.size === 'string' || typeof metadata.size === 'number' ? Number(metadata.size) : NaN
+  if (!Number.isSafeInteger(size) || size <= 0 || size > maxBytes) return null
+  const [buffer] = await bucket.file(path, { generation: check.generation }).download()
+  if (!Buffer.isBuffer(buffer) || buffer.length !== size) return null
+  return { contentType: check.contentType, buffer }
+}
+
+// Writes the bytes as a same-origin response. Only called after every check
+// above has passed; headers (no-store etc.) were applied at request entry.
+export function sendPrivateProfilePhoto(res, { contentType, buffer }) {
+  res.setHeader('Content-Type', contentType)
+  res.setHeader('Content-Length', String(buffer.length))
+  res.setHeader('Content-Disposition', 'inline')
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
+  res.status(200)
+  return res.end(buffer)
 }
 
 // Read-level entitlement for the owner UI: the breeder of record (tenantId,
@@ -146,6 +168,10 @@ export function canReadOwnDog(dog, uid) {
 export async function createPrivateProfilePhoto({ bucket, uid, dogId, buffer, mediaType, ext, objectId = randomUUID() }) {
   if (!isSafeId(uid) || !isSafeId(dogId) || PROFILE_TYPES.get(mediaType) !== ext) {
     throw new Error('UNSUPPORTED_PROFILE_PHOTO')
+  }
+  // Never create an object the same-origin reader would refuse to serve.
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0 || buffer.length > MAX_PROFILE_PHOTO_BYTES) {
+    throw new Error('PROFILE_PHOTO_SIZE')
   }
   const path = `dogs/${uid}/${dogId}/profile/${objectId}.${ext}`
   const file = bucket.file(path)

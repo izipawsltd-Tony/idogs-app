@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 // network): dog profile photos and published landing media are private by
 // default and reach viewers only through server-mediated, re-authorized,
 // short-lived, generation-pinned redirects.
-const world = vi.hoisted(() => ({ dogs: [], docs: {}, objects: {}, signed: [], copies: [], deleted: [], queries: 0, gen: 100, failCopy: false }))
+const world = vi.hoisted(() => ({ dogs: [], docs: {}, objects: {}, signed: [], downloads: [], copies: [], deleted: [], queries: 0, gen: 100, failCopy: false }))
 
 vi.mock('firebase-admin/app', () => ({ getApps: () => [{}], initializeApp: vi.fn(), cert: vi.fn() }))
 vi.mock('firebase-admin/auth', () => ({ getAuth: () => ({ verifyIdToken: async () => ({ uid: 'buyer', email: 'b@example.test', email_verified: true }) }) }))
@@ -41,6 +41,7 @@ vi.mock('firebase-admin/storage', () => ({ getStorage: () => ({ bucket: name => 
   path,
   exists: async () => [!!world.objects[path]],
   getMetadata: async () => { if (!world.objects[path]) throw new Error('not found'); return [world.objects[path]] },
+  download: async () => { world.downloads.push({ path, generation: opts?.generation }); return [Buffer.alloc(Number(world.objects[path].size))] },
   getSignedUrl: async o => { world.signed.push({ path, generation: opts?.generation, ...o }); return [`https://signed.example/${path}?sig=1`] },
   copy: async (dest, o) => {
     if (world.failCopy) throw new Error('boom')
@@ -58,20 +59,20 @@ import profileHandler from '../api/dog-profile-photo.js'
 import landingHandler from '../api/published-landing-media.js'
 import manageHandler from '../api/manage-landing-media.js'
 import claimHandler from '../api/claim-transferred-dogs.js'
-import { dogProfilePhotoSrc } from '../src/lib/dogProfileMedia'
+import { dogProfilePhotoSrc, fetchOwnerProfilePhotoBlob } from '../src/lib/dogProfileMedia'
 
 const P1 = 'dogs/u1/dog_1/profile/11111111-aaaa-bbbb-cccc-222222222222.jpg'
 const P2 = 'dogs/u2/dog_2/profile/33333333-aaaa-bbbb-cccc-444444444444.png'
-const profileMeta = (dogId, uploaderUid, over = {}) => ({ generation: '11', contentType: 'image/jpeg', metadata: { idogsMedia: 'dog-profile', dogId, uploaderUid }, ...over })
+const profileMeta = (dogId, uploaderUid, over = {}) => ({ generation: '11', contentType: 'image/jpeg', size: '100', metadata: { idogsMedia: 'dog-profile', dogId, uploaderUid }, ...over })
 
 const code = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').split('\n').filter(l => !l.trim().startsWith('//')).join('\n')
 const makeRes = () => ({ code: 200, headers: {}, body: undefined, ended: false,
-  setHeader(k, v) { this.headers[k] = v }, status(c) { this.code = c; return this }, json(b) { this.body = b; return this }, end() { this.ended = true; return this } })
+  setHeader(k, v) { this.headers[k] = v }, status(c) { this.code = c; return this }, json(b) { this.body = b; return this }, end(b) { this.raw = b; this.ended = true; return this } })
 const get = async (handler, query, method = 'GET') => { const res = makeRes(); await handler({ method, query, headers: {} }, res); return res }
 const post = async (handler, body) => { const res = makeRes(); await handler({ method: 'POST', body, headers: { authorization: 'Bearer t' } }, res); return res }
 
 beforeEach(() => {
-  Object.assign(world, { dogs: [], docs: {}, objects: {}, signed: [], copies: [], deleted: [], queries: 0, gen: 100, failCopy: false })
+  Object.assign(world, { dogs: [], docs: {}, objects: {}, signed: [], downloads: [], copies: [], deleted: [], queries: 0, gen: 100, failCopy: false })
   __resetForTests()
 })
 
@@ -84,15 +85,26 @@ describe('QR Passport avatar (no login)', () => {
     world.objects[P1] = profileMeta('dog_1', 'u1')
     world.objects[P2] = profileMeta('dog_2', 'u2', { contentType: 'image/png', generation: '22' })
   })
-  test('redirects each passport to ITS OWN puppy, pinned to generation + content type, 60s, uncacheable by shared caches', async () => {
+  test('serves each passport ITS OWN puppy as same-origin bytes, pinned to generation, no redirect or signed URL, uncacheable', async () => {
     const a = await get(profileHandler, { passportId: 'QR-RUBY' })
     const b = await get(profileHandler, { passportId: 'QR-OTHER' })
-    expect([a.code, b.code]).toEqual([302, 302])
-    expect(a.headers.Location).toContain(P1); expect(b.headers.Location).toContain(P2)
-    expect(world.signed[0]).toMatchObject({ path: P1, generation: '11', action: 'read', version: 'v4', responseType: 'image/jpeg' })
-    expect(world.signed[1]).toMatchObject({ path: P2, generation: '22', responseType: 'image/png' })
-    expect(world.signed[0].expires - Date.now()).toBeLessThanOrEqual(60_000)
-    expect(a.headers['Cache-Control']).toMatch(/^private/); expect(a.headers['X-Content-Type-Options']).toBe('nosniff')
+    expect([a.code, b.code]).toEqual([200, 200])
+    expect(a.headers.Location).toBeUndefined(); expect(b.headers.Location).toBeUndefined()
+    expect(a.headers['Content-Type']).toBe('image/jpeg'); expect(b.headers['Content-Type']).toBe('image/png')
+    expect(a.raw).toHaveLength(100)
+    expect(world.downloads).toEqual([{ path: P1, generation: '11' }, { path: P2, generation: '22' }])
+    expect(world.signed).toEqual([])
+    expect(a.headers['Cache-Control']).toBe('private, no-store'); expect(a.headers['X-Content-Type-Options']).toBe('nosniff')
+  })
+  test('fails closed on oversize or size-mismatched objects and on a generation that differs from the recorded version', async () => {
+    for (const over of [{ size: String(3 * 1024 * 1024 + 1) }, { size: '0' }, { size: 'abc' }, { size: undefined }]) {
+      world.objects[P1] = profileMeta('dog_1', 'u1', over)
+      expect((await get(profileHandler, { passportId: 'QR-RUBY' })).code).toBe(404)
+    }
+    world.objects[P1] = profileMeta('dog_1', 'u1')
+    world.dogs[0].data.profilePhotoVersion = '12'
+    expect((await get(profileHandler, { passportId: 'QR-RUBY' })).code).toBe(404)
+    expect(world.downloads).toEqual([])
   })
   test('denies: unknown passport, no photo, cross-dog locator, non-profile path, and forged/mismatched object metadata', async () => {
     world.dogs.push({ id: 'dog_3', data: { passportId: 'QR-NONE' } })
@@ -124,7 +136,7 @@ describe('QR Passport avatar (no login)', () => {
 })
 
 describe('owner / transfer claim avatar', () => {
-  test('claim check returns a pinned link for the claimant; legacy-only dogs keep their stored URL', async () => {
+  test('claim check returns the stable same-origin route (no signed URL) for the claimant; legacy-only dogs keep their stored URL', async () => {
     world.dogs = [
       { id: 'dog_1', data: { name: 'Ruby', breed: 'Poodle', buyerEmail: 'b@example.test', status: 'transferred', passportId: 'QR-RUBY', profilePhotoPath: P1, profilePhotoVersion: '11', profilePhoto: 'https://storage.googleapis.com/b/legacy.jpg' } },
       { id: 'dog_4', data: { name: 'Old', breed: 'Pug', buyerEmail: 'b@example.test', status: 'transferred', passportId: 'QR-OLD', profilePhoto: 'https://storage.googleapis.com/b/old.jpg' } },
@@ -133,20 +145,30 @@ describe('owner / transfer claim avatar', () => {
     const res = await post(claimHandler, { action: 'check' })
     expect(res.code).toBe(200)
     const byId = Object.fromEntries(res.body.dogs.map(d => [d.id, d.profilePhoto]))
-    // Claimant gets a short-lived pinned link for the verified buyer email, with or without a Passport ID.
-    expect(byId.dog_1).toContain(P1)
-    expect(world.signed[0]).toMatchObject({ path: P1, generation: '11', responseType: 'image/jpeg' })
-    expect(world.signed[0].expires - Date.now()).toBeLessThanOrEqual(60_000)
+    expect(byId.dog_1).toBe('/api/dog-profile-photo?passportId=QR-RUBY&v=11')
+    expect(world.signed).toEqual([]); expect(world.downloads).toEqual([])
+    expect(Object.fromEntries(res.body.dogs.map(d => [d.id, d.hasPrivatePhoto]))).toEqual({ dog_1: true, dog_4: false })
     expect(byId.dog_4).toBe('https://storage.googleapis.com/b/old.jpg')
     expect(res.headers['Cache-Control']).toBe('private, no-store')
     expect(JSON.stringify(res.body)).not.toMatch(/profilePhotoPath/)
   })
-  test('claim check on a dog without a usable Passport ID still shows the private photo; a forged object yields no link', async () => {
+  test('claim check on a dog without a usable Passport ID exposes no private locator or URL (legacy URL or null)', async () => {
     world.dogs = [{ id: 'dog_1', data: { name: 'Ruby', breed: 'Poodle', buyerEmail: 'b@example.test', status: 'transferred', profilePhotoPath: P1 } }]
     world.objects[P1] = profileMeta('dog_1', 'u1')
-    expect((await post(claimHandler, { action: 'check' })).body.dogs[0].profilePhoto).toContain(P1)
-    world.objects[P1] = profileMeta('dog_1', 'u2')
-    expect((await post(claimHandler, { action: 'check' })).body.dogs[0].profilePhoto).toBeNull()
+    const res = await post(claimHandler, { action: 'check' })
+    expect(res.body.dogs[0].profilePhoto).toBeNull()
+    expect(res.body.dogs[0].hasPrivatePhoto).toBe(true)       // the app then fetches via the bearer dogId route
+    expect(JSON.stringify(res.body)).not.toMatch(/dogs\/u1|sig=|X-Goog|signed\.example|profilePhotoPath/)
+    // That bearer route re-derives the SAME entitlement (verified email, still 'transferred') with no Passport ID.
+    world.docs['dogs/dog_1'] = { ...world.dogs[0].data }
+    const photo = await post(profileHandler, { dogId: 'dog_1' })
+    expect(photo.code).toBe(200); expect(photo.raw).toHaveLength(100); expect(photo.headers['Content-Type']).toBe('image/jpeg')
+    expect(photo.headers['Cache-Control']).toBe('private, no-store'); expect(photo.headers.Location).toBeUndefined()
+    for (const over of [{ buyerEmail: 'someone-else@example.test' }, { status: 'active' }, { buyerEmail: undefined }]) {
+      world.docs['dogs/dog_1'] = { ...world.dogs[0].data, ...over }
+      expect((await post(profileHandler, { dogId: 'dog_1' })).code).toBe(404)
+    }
+    expect(world.downloads).toHaveLength(1)
     world.dogs[0].data.buyerEmail = 'someone-else@example.test'
     expect((await post(claimHandler, { action: 'check' })).body.dogs).toEqual([])
   })
@@ -162,16 +184,17 @@ describe('owner / transfer claim avatar', () => {
 describe('owner display without a Passport ID (authenticated grant)', () => {
   beforeEach(() => { world.objects[P1] = profileMeta('dog_1', 'u1') })
   const seed = over => { world.docs['dogs/dog_1'] = { name: 'Ruby', profilePhotoPath: P1, ...over } }
-  test('current owner and breeder of record get a pinned 60s link, no-store, no Passport ID needed; nothing is persisted', async () => {
+  test('current owner and breeder of record get pinned same-origin bytes, no-store, no Passport ID needed; nothing is persisted', async () => {
     for (const who of [{ currentOwnerId: 'buyer', tenantId: 'breeder' }, { tenantId: 'buyer' }]) {
       seed(who)
       const res = await post(profileHandler, { dogId: 'dog_1' })
-      expect(res.code).toBe(200); expect(res.body.url).toContain(P1)
+      expect(res.code).toBe(200); expect(res.raw).toHaveLength(100); expect(res.body).toBeUndefined()
+      expect(res.headers['Content-Type']).toBe('image/jpeg')
       expect(res.headers['Cache-Control']).toBe('private, no-store')
       expect(res.headers['CDN-Cache-Control']).toBe('no-store'); expect(res.headers['Vercel-CDN-Cache-Control']).toBe('no-store')
     }
-    expect(world.signed[0]).toMatchObject({ path: P1, generation: '11', responseType: 'image/jpeg', action: 'read' })
-    expect(world.signed[0].expires - Date.now()).toBeLessThanOrEqual(60_000)
+    expect(world.downloads[0]).toEqual({ path: P1, generation: '11' })
+    expect(world.signed).toEqual([])
     expect(JSON.stringify(world.docs)).not.toMatch(/sig=|X-Goog|signed\.example/)
   })
   test('transfer claimant (verified email, still transferred) is allowed; others, other dogs and ownership moves are denied without leaking a link', async () => {
@@ -185,7 +208,7 @@ describe('owner display without a Passport ID (authenticated grant)', () => {
     expect((await post(profileHandler, { dogId: 'dog_1' })).code).toBe(404)
     expect((await post(profileHandler, { dogId: 'missing' })).code).toBe(404)
     expect((await post(profileHandler, { dogId: '../x' })).code).toBe(400)
-    expect(world.signed).toEqual([])
+    expect(world.signed).toEqual([]); expect(world.downloads).toHaveLength(1)
   })
   test('owner grant still requires object metadata + generation to match, and a bearer token', async () => {
     seed({ currentOwnerId: 'buyer' })
@@ -201,7 +224,7 @@ describe('owner display without a Passport ID (authenticated grant)', () => {
 })
 
 describe('cache semantics and eligibility', () => {
-  test('authorization redirects are no-store incl. CDN override; the final object cache is short and private', async () => {
+  test('profile bytes and landing redirects are no-store incl. CDN override; the landing object cache is short and private', async () => {
     world.dogs = [{ id: 'dog_1', data: { passportId: 'QR-RUBY', profilePhotoPath: P1 } }]
     world.objects[P1] = profileMeta('dog_1', 'u1')
     const a = await get(profileHandler, { passportId: 'QR-RUBY' })
@@ -215,15 +238,15 @@ describe('cache semantics and eligibility', () => {
     world.signed.forEach(s => expect(s.expires - Date.now()).toBeLessThanOrEqual(120_000))
     expect(code('api/_lib/public-media-delivery.js')).toMatch(/OBJECT_CACHE_CONTROL = 'private, max-age=60'/)
   })
-  test('a revisit after a link expired mints a fresh link only while the Passport still resolves (no fresh link once it does not)', async () => {
+  test('every fresh request re-checks eligibility: bytes only while the Passport still resolves', async () => {
     world.dogs = [{ id: 'dog_1', data: { passportId: 'QR-RUBY', profilePhotoPath: P1 } }]
     world.objects[P1] = profileMeta('dog_1', 'u1')
-    expect((await get(profileHandler, { passportId: 'QR-RUBY' })).code).toBe(302)
-    expect((await get(profileHandler, { passportId: 'QR-RUBY' })).code).toBe(302)   // new link each time
-    expect(world.signed).toHaveLength(2)
+    expect((await get(profileHandler, { passportId: 'QR-RUBY' })).code).toBe(200)
+    expect((await get(profileHandler, { passportId: 'QR-RUBY' })).code).toBe(200)   // rechecked each time
+    expect(world.downloads).toHaveLength(2)
     world.dogs = []                                                                  // Passport no longer resolvable
     expect((await get(profileHandler, { passportId: 'QR-RUBY' })).code).toBe(404)
-    expect(world.signed).toHaveLength(2)
+    expect(world.downloads).toHaveLength(2)
   })
   test('the public photo route and api/passport.js share one resolver', () => {
     expect(code('api/passport.js')).toMatch(/resolvePublicPassportDog/)
@@ -305,7 +328,7 @@ describe('no-store on every outcome (request entry)', () => {
     expect(res.headers['Cache-Control']).toBe('private, no-store')
     expect(res.headers['CDN-Cache-Control']).toBe('no-store'); expect(res.headers['Vercel-CDN-Cache-Control']).toBe('no-store')
   }
-  test('profile photo: 405, 400, 401, 404, 200 and 302 are all no-store; Location only on the redirect', async () => {
+  test('profile photo: 405, 400, 401, 404 and 200 (owner and Passport) are all no-store; never a Location header', async () => {
     world.dogs = [{ id: 'dog_1', data: { passportId: 'QR-RUBY', profilePhotoPath: P1 } }]
     world.objects[P1] = profileMeta('dog_1', 'u1')
     world.docs['dogs/dog_1'] = { currentOwnerId: 'buyer', profilePhotoPath: P1 }
@@ -315,9 +338,9 @@ describe('no-store on every outcome (request entry)', () => {
       await post(profileHandler, { dogId: '../x' }), await get(profileHandler, { passportId: 'QR-MISSING' }),
       await post(profileHandler, { dogId: 'dog_1' }), await get(profileHandler, { passportId: 'QR-RUBY' }),
     ]
-    expect(results.map(r => r.code)).toEqual([405, 400, 401, 400, 404, 200, 302])
+    expect(results.map(r => r.code)).toEqual([405, 400, 401, 400, 404, 200, 200])
     results.forEach(noStore)
-    results.filter(r => r.code !== 302).forEach(r => expect(r.headers.Location).toBeUndefined())
+    results.forEach(r => expect(r.headers.Location).toBeUndefined())
   })
   test('landing media: 405, 404 and 302 are all no-store', async () => {
     world.docs['landingMediaDrafts/hero'] = { slotId: 'hero', kind: 'image', path: 'landing-media/hero/drafts/d1.jpg', contentType: 'image/jpeg', filename: 'a.jpg', sizeBytes: 10 }
@@ -338,15 +361,49 @@ describe('no-store on every outcome (request entry)', () => {
 })
 
 describe('owner UI uses the authenticated dogId grant, not the Passport route', () => {
-  test('hook is gated on a signed-in user + private photo (not on passportId), keyed per uid, with stale-result isolation and no retry loop', () => {
+  test('hook is gated on a signed-in user + private photo (not on passportId), keyed per uid, with stale-result isolation, blob URL cleanup and no retry loop', () => {
     const src = code('src/lib/dogProfileMedia.ts')
     expect(src).toMatch(/needsGrant = Boolean\(dogId && dog\?\.profilePhotoPath && user\)/)
     expect(src).not.toMatch(/needsGrant[^\n]*passportRoute/)
     expect(src).toMatch(/const key = `\$\{uid \?\? ''\}:/)
     expect(src).toMatch(/result\.key === key/)
-    expect(src).toMatch(/if \(live\) setResult\(/)
-    expect(src).toMatch(/const hit = uid \? grants\.get\(key\) : undefined/)
+    expect(src).toMatch(/if \(!live\) return/)
+    expect(src).toMatch(/URL\.createObjectURL\(blob\)/)
+    expect(src).toMatch(/URL\.revokeObjectURL\(objectUrl\)/)
+    expect(src).not.toMatch(/grants|GRANT_REUSE|new Map|sessionStorage|localStorage|caches\./)   // no Blob reuse anywhere
+    expect(src).toMatch(/useClaimantProfilePhotoSrc/)
     expect(src).not.toMatch(/setInterval|setTimeout/)
+  })
+  test('each owner fetch is fresh (never reused across calls, users or remounts), bearer + dogId only, bounded image blobs only', async () => {
+    const calls = []
+    const reply = (type, size, ok = true) => ({ ok, blob: async () => new Blob([new Uint8Array(size)], { type }) })
+    let next = reply('image/jpeg', 10)
+    vi.stubGlobal('fetch', async (url, init) => { calls.push({ url, init }); return next })
+    try {
+      const a = await fetchOwnerProfilePhotoBlob(async () => 'tok-a', 'dog_1')
+      const b = await fetchOwnerProfilePhotoBlob(async () => 'tok-a', 'dog_1')
+      const c = await fetchOwnerProfilePhotoBlob(async () => 'tok-b', 'dog_1')
+      expect(calls).toHaveLength(3)                                   // no cache, even for same user + dog
+      expect(a).not.toBe(b); expect(b).not.toBe(c)
+      expect(calls.map(x => x.init.headers.Authorization)).toEqual(['Bearer tok-a', 'Bearer tok-a', 'Bearer tok-b'])
+      expect(calls[0]).toMatchObject({ url: '/api/dog-profile-photo', init: { method: 'POST', body: JSON.stringify({ dogId: 'dog_1' }) } })
+      for (const bad of [reply('text/html', 10), reply('image/jpeg', 0), reply('image/jpeg', 3 * 1024 * 1024 + 1), reply('image/jpeg', 10, false)]) {
+        next = bad
+        expect(await fetchOwnerProfilePhotoBlob(async () => 't', 'dog_1')).toBeNull()
+      }
+      expect(await fetchOwnerProfilePhotoBlob(async () => { throw new Error('no token') }, 'dog_1')).toBeNull()
+    } finally { vi.unstubAllGlobals() }
+  })
+  test('the hook is bound to one identity: a changed user fails the token fetch, and the blob URL is revoked on cleanup and key change', () => {
+    const src = code('src/lib/dogProfileMedia.ts')
+    expect(src).toMatch(/current\.uid !== uid\) throw new Error\('identity changed'\)/)
+    expect(src).toMatch(/URL\.revokeObjectURL\(objectUrl\)/)
+    expect(src).toMatch(/\[enabled, uid, dogId, version, key\]/)
+  })
+  test('the Claim Dogs page shows the verified claimant thumbnail through the scoped hook, not a raw URL', () => {
+    const page = code('src/pages/ClaimDogPage.tsx')
+    expect(page).toMatch(/useClaimantProfilePhotoSrc\(dog, user\)/)
+    expect(page).not.toMatch(/url\(\$\{dog\.profilePhoto\}\)/)
   })
 })
 

@@ -5,7 +5,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 // IGV1-PUBLIC-MEDIA-LOCAL-01 — the profile branch is private too: no ACL
 // grant, no persisted URL, fresh object per upload, previous private photo
 // cleaned up, authorization re-checked inside the transaction.
-const state = vi.hoisted(() => ({ calls: [], saved: [], updates: [], processed: [], dog: null, txDog: null, existing: {} }))
+const state = vi.hoisted(() => ({ calls: [], saved: [], updates: [], processed: [], dog: null, txDog: null, existing: {}, output: null }))
 vi.mock('firebase-admin/app', () => ({ getApps: () => [{}], initializeApp: vi.fn(), cert: vi.fn() }))
 vi.mock('firebase-admin/auth', () => ({ getAuth: () => { state.calls.push('auth'); return { verifyIdToken: async token => { state.calls.push('verifyIdToken'); return { uid: token } } } } }))
 vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => { state.calls.push('firestore'); return { collection: name => ({ doc: id => ({
@@ -26,7 +26,7 @@ vi.mock('firebase-admin/storage', () => ({ getStorage: () => { state.calls.push(
 vi.mock('../api/_lib/require-config.js', () => ({ requireStorageBucket: () => { state.calls.push('requireStorageBucket'); return 'test-bucket' }, logConfigError: vi.fn() }))
 vi.mock('../api/_lib/image-pipeline.js', () => ({
   ImagePipelineError: class ImagePipelineError extends Error {},
-  processImageForStorage: async raw => { state.calls.push('processImage'); state.processed.push(raw); return { buffer: Buffer.from('processed-jpeg'), mimeType: 'image/jpeg', extension: 'jpg' } },
+  processImageForStorage: async raw => { state.calls.push('processImage'); state.processed.push(raw); return { buffer: state.output || Buffer.from('processed-jpeg'), mimeType: 'image/jpeg', extension: 'jpg' } },
 }))
 import handler from '../api/upload.js'
 const body = { base64: Buffer.from('original-image').toString('base64'), mediaType: 'image/jpeg', dogId: 'dog' }
@@ -35,7 +35,7 @@ const request = async (query, token = 'owner') => {
   await handler({ method: 'POST', query, headers: { authorization: `Bearer ${token}` }, body }, res); return res
 }
 beforeEach(() => {
-  state.calls = []; state.saved = []; state.updates = []; state.processed = []; state.existing = {}; state.txDog = null
+  state.calls = []; state.saved = []; state.updates = []; state.processed = []; state.existing = {}; state.txDog = null; state.output = null
   state.dog = { tenantId: 'owner', currentOwnerId: 'owner', status: 'active', passportId: 'QR-RUBY' }
 })
 test('an ordinary old-client Timeline note upload is rejected with zero provider calls', async () => {
@@ -66,6 +66,18 @@ test.each([[{}], [{ type: 'profile' }]])('profile photo %j is stored PRIVATE, re
   expect(state.updates[0].profilePhoto).toBeUndefined()
   expect(r.body).toEqual({ success: true, profilePhotoPath: path, profilePhotoVersion: '1700000000000001' })
   expect(JSON.stringify([r.body, state.updates])).not.toMatch(/https?:|storage\.googleapis|X-Goog|token=/i)
+})
+test('the PROCESSED profile output is capped at the same-origin reader limit (3 MiB, below Vercel\'s 4.5 MB): accepted at the cap, rejected above it before any Storage write', async () => {
+  const cap = 3 * 1024 * 1024
+  state.output = Buffer.alloc(cap)
+  const ok = await request({})
+  expect(ok.code).toBe(200); expect(state.saved).toHaveLength(1); expect(state.saved[0].buffer.length).toBe(cap)
+  state.calls = []; state.saved = []; state.updates = []
+  state.output = Buffer.alloc(cap + 1)
+  const big = await request({})
+  expect(big.code).toBe(400); expect(big.body.reason).toBe('FILE_TOO_LARGE')
+  expect(state.saved).toEqual([]); expect(state.updates).toEqual([])
+  expect(state.calls.some(c => /^(save|delete|makePublic|getMetadata|tx\.)/.test(c))).toBe(false)
 })
 test('each profile upload uses a fresh path (no fixed-path overwrite of a legacy public object)', async () => {
   await request({}); await request({})
