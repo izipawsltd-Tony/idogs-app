@@ -67,7 +67,22 @@ vi.mock('firebase-admin/firestore', () => {
 })
 vi.mock('firebase-admin/storage', () => ({ getStorage: () => ({ bucket: name => { world.adminBuckets++; return world.bucketFor(name) } }) }))
 // QA-only client (api/_lib/qa-storage-client.js): constructed options are recorded.
-vi.mock('@google-cloud/storage', () => ({ Storage: class { constructor(options) { world.clients.push(options) } bucket(name) { return world.bucketFor(name) } } }))
+// Inject the fixture's client through the real adapter's existing loader seam.
+// Concurrent requests still use the real handler, adapter, options and quota logic.
+vi.mock('../api/_lib/qa-storage-client.js', async (importOriginal) => {
+  const actual = await importOriginal()
+  class FixtureStorage {
+    constructor(options) { world.clients.push(options) }
+    bucket(name) { return world.bucketFor(name) }
+  }
+  return {
+    ...actual,
+    createQaStorageBucket: (args) => actual.createQaStorageBucket({
+      ...args,
+      loadStorage: async () => ({ Storage: FixtureStorage }),
+    }),
+  }
+})
 vi.mock('../api/_lib/require-config.js', () => ({ requireStorageBucket: () => 'idogs-igv1-qa-261201-a7f3.firebasestorage.app', logConfigError: vi.fn() }))
 
 import { __resetForTests } from '../api/_lib/rate-limit.js'
@@ -157,6 +172,9 @@ describe('normal synthetic behavior', () => {
   test('concurrent fresh requests cannot exceed the cap', async () => {
     const results = await Promise.all([owner(), passport(), owner(), passport(), owner(), passport()])
     expect(results.filter(r => r.code === 200)).toHaveLength(4)
+    expect(world.clients).toHaveLength(4)
+    expect(world.storage.filter(x => x === 'getMetadata')).toHaveLength(4)
+    expect(world.storage.filter(x => x.startsWith('download:'))).toHaveLength(4)
     expect(grant()).toMatchObject({ reservedCount: 4, activeCount: 0, completedCount: 4 })
   })
 })
