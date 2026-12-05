@@ -6,6 +6,7 @@ import type { ToastMessage } from '../types'
 import { safeAppReturnTo } from '../lib/returnTo'
 import { verifyBeforeUpdateEmail } from 'firebase/auth'
 import { verificationDelivery } from '../lib/signupVerification'
+import { assertClientDelivery, DELIVERY_DENIED_MESSAGE, isDeliveryDenied } from '../lib/outboundDeliveryPolicy'
 import { emailPasswordLinkEnabled, emailPasswordLinkErrorMessage, sendAddEmailLink } from '../lib/emailPasswordLink'
 
 interface Props {
@@ -62,6 +63,7 @@ export default function VerifyEmailPage({ toast }: Props) {
     try {
       if (user && !user.email) {
         if (!contactEmail.trim()) { toast('Enter your email address.', 'error'); return }
+        assertClientDelivery()
         // verifyBeforeUpdateEmail needs an EXISTING email (auth/missing-email
         // for SMS-only accounts), so a first email is proved with a one-time
         // link instead and linked to this same account (see emailPasswordLink).
@@ -77,6 +79,7 @@ export default function VerifyEmailPage({ toast }: Props) {
       toast('Verification email sent!')
       setCooldown(60)
     } catch (err) {
+      if (isDeliveryDenied(err)) { toast(DELIVERY_DENIED_MESSAGE, 'error'); return }
       const message = err instanceof Error ? err.message : ''
       const code = (err as { code?: string })?.code || message
       toast(code.includes('too-many-requests') ? 'Too many emails were sent to this account. Please wait a few minutes, then try once more.' : message.includes('email-already-in-use') ? 'This email belongs to an existing account. Sign in to that account; your accounts have not been merged.' : message.includes('requires-recent-login') ? 'Please sign in again before adding your email.' : 'Could not send the verification email. Check the address and try again shortly.', 'error')

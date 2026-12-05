@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { FieldValue } from 'firebase-admin/firestore'
+import { outboundDeliveryPolicy } from '../_lib/outbound-delivery-policy.js'
 
 const TARGET_WINDOW_MS = 24 * 60 * 60 * 1000
 const ACTOR_WINDOW_MS = 60 * 60 * 1000
@@ -36,7 +37,7 @@ export function logVerificationDiagnostic(logger, fields) {
     stage: fields.stage,
     requestId: safeRequestId(fields.requestId),
   }
-  if (fields.stage === 'firebase_link_generation') entry.code = safeProviderCode(fields.code)
+  if (fields.stage === 'firebase_link_generation' || fields.stage === 'delivery_policy') entry.code = safeProviderCode(fields.code)
   if (fields.stage === 'resend_delivery') {
     entry.status = Number.isInteger(fields.status) ? fields.status : 0
     entry.code = safeProviderCode(fields.code)
@@ -155,6 +156,8 @@ export function verificationEmailHtml({ verificationLink }) {
 }
 
 export async function sendViaResend({ email, verificationLink, fetchImpl = fetch }) {
+  const policy = outboundDeliveryPolicy()
+  if (!policy.allowed) throw new VerificationEmailError(503, 'Verification email could not be delivered', 'delivery_failed', { stage: 'delivery_policy', status: 0, code: policy.reason })
   const response = await fetchImpl('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
@@ -186,6 +189,13 @@ async function markDeliveryFailed(auditRef, providerMessageId, requestId, logger
 }
 
 export async function performVerificationDelivery({ auth, auditRef, target, continueUrl, fetchImpl, requestId, logger = console.error }) {
+  // Deny before even generating a verification link outside a confirmed Production context.
+  const policy = outboundDeliveryPolicy()
+  if (!policy.allowed) {
+    logVerificationDiagnostic(logger, { stage: 'delivery_policy', code: policy.reason, requestId })
+    await markDeliveryFailed(auditRef, null, requestId, logger)
+    throw new VerificationEmailError(503, 'Verification email could not be delivered', 'delivery_failed')
+  }
   let verificationLink
   try {
     verificationLink = await auth.generateEmailVerificationLink(target.email, { url: continueUrl })

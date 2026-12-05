@@ -1,6 +1,7 @@
 // api/survey.js — Save survey response to Firestore + send notification email
 import { initializeApp, getApps, cert } from 'firebase-admin/app'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
+import { outboundDeliveryPolicy } from './_lib/outbound-delivery-policy.js'
 
 if (!getApps().length) {
   initializeApp({
@@ -40,8 +41,10 @@ export default async function handler(req, res) {
     })
 
     // Send notification to Tony
+    // Saving the response is not a delivery; only the emails are policy-gated.
     const { RESEND_API_KEY } = process.env
-    if (RESEND_API_KEY) {
+    const canSendEmail = Boolean(RESEND_API_KEY) && outboundDeliveryPolicy().allowed
+    if (canSendEmail) {
       await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${RESEND_API_KEY}` },
@@ -76,7 +79,7 @@ export default async function handler(req, res) {
     }
 
     // Send confirmation to breeder
-    if (RESEND_API_KEY) {
+    if (canSendEmail) {
       await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${RESEND_API_KEY}` },

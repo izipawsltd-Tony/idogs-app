@@ -1,5 +1,6 @@
 import { FieldValue } from 'firebase-admin/firestore'
 import { verifyBreeder, cleanEmail, cleanText } from './_lib/breeder-finance-auth.js'
+import { denyOutboundDelivery } from './_lib/outbound-delivery-policy.js'
 
 function esc(value) {
   return String(value ?? '')
@@ -133,6 +134,8 @@ export default async function handler(req, res) {
 
     const toEmail = cleanEmail(raw.toEmail) || cleanEmail(doc.buyer?.email)
     if (!toEmail) return res.status(400).json({ error: 'Buyer email is required' })
+
+    if (denyOutboundDelivery(res)) return
 
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',

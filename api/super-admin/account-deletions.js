@@ -7,6 +7,7 @@ import { DELETION_COLLECTION } from '../_lib/account-deletion.js'
 import { buildDeletionInventory } from '../_lib/account-deletion-inventory.js'
 import { planDeletion, processDeletion, markDeletionCompleted } from '../_lib/account-deletion-operator.js'
 import { requireStorageBucket } from '../_lib/require-config.js'
+import { assertOutboundDelivery, outboundDeliveryPolicy } from '../_lib/outbound-delivery-policy.js'
 
 // Deletion queue for Super Admin. GET = queue / inventory (read-only).
 // POST actions: preview (read-only plan), process (does the deletion and
@@ -18,6 +19,7 @@ const UID = /^[A-Za-z0-9_-]{1,128}$/
 export async function sendResendEmail({ to, subject, text, idempotencyKey }) {
   const key = process.env.RESEND_API_KEY
   if (!key) throw new Error('Email is not configured')
+  assertOutboundDelivery()
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
@@ -64,6 +66,7 @@ export function makeAccountDeletionsHandler(deps) {
         const key = process.env.STRIPE_SECRET_KEY || ''
         if (process.env.VERCEL_ENV === 'preview' && /^(sk|rk)_live_/.test(key)) return res.status(409).json({ error: 'Preview is configured with live Stripe; refusing to process.' })
         if (confirmation !== `DELETE ${uid}`) return res.status(400).json({ error: 'Type the confirmation exactly to process this deletion.' })
+        if (!outboundDeliveryPolicy().allowed) return res.status(503).json({ error: 'Account deletion processing is not available in this environment' })
         const result = await processDeletion({ db, auth: deps.auth, bucket: deps.bucket(), stripe: deps.stripe(), sendEmail: deps.sendEmail, uid, operator })
         return res.status(200).json(result)
       }

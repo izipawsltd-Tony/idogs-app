@@ -4,6 +4,7 @@
 import { sendClickSendSms } from './_lib/clicksend-sms.js'
 import { checkCronAuth } from './_lib/cron-auth.js'
 import { smsSendGate } from './_lib/sms-sender-readiness.js'
+import { denyOutboundDelivery } from './_lib/outbound-delivery-policy.js'
 
 
 export default async function handler(req, res) {
@@ -25,6 +26,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Message too long' })
   }
 
+  if (denyOutboundDelivery(res)) return
   const gate = smsSendGate()
   if (!gate.ready) return res.status(503).json({ error: gate.reason })
 

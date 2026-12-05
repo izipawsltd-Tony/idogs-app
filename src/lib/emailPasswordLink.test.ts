@@ -6,6 +6,9 @@ vi.mock('firebase/auth', () => ({
   linkWithCredential: s.link, EmailAuthProvider: { credentialWithLink: s.credWithLink },
 }))
 vi.stubGlobal('localStorage', { getItem: (k: string) => s.store.get(k) ?? null, setItem: (k: string, v: string) => s.store.set(k, v), removeItem: (k: string) => s.store.delete(k) })
+// Trusted Production context for the delivery policy (setup only).
+vi.stubEnv('VITE_VERCEL_ENV', 'production'); vi.stubEnv('VITE_FIREBASE_PROJECT_ID', 'idogs-app')
+vi.stubGlobal('location', { origin: 'https://idogs.com.au' })
 import {
   addPasswordToVerifiedEmail, completeAddEmailLink, emailPasswordLinkEnabled, emailPasswordLinkErrorMessage, emailPasswordStep,
   isAddEmailLink, needsPasswordSignIn, PENDING_EMAIL_LINK_KEY, sendAddEmailLink, validateNewPassword,

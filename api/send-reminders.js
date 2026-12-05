@@ -8,6 +8,7 @@ import { requireAppUrl, logConfigError } from './_lib/require-config.js'
 import { checkCronAuth } from './_lib/cron-auth.js'
 import { sendSmsWithQuota } from './_lib/sms-addon.js'
 import { smsSendGate } from './_lib/sms-sender-readiness.js'
+import { denyOutboundDelivery } from './_lib/outbound-delivery-policy.js'
 import { deliverManualReminder } from './_lib/manual-reminder-delivery.js'
 
 if (!getApps().length) {
@@ -168,6 +169,11 @@ export default async function handler(req, res) {
     logConfigError('send-reminders', 'APP_URL_NOT_CONFIGURED')
     return res.status(500).json({ error: 'APP_URL not configured' })
   }
+
+  // Every path below leads to Resend (directly, or via /api/send-email) or
+  // ClickSend. Outside a confirmed Production context the run stops here,
+  // before any Firestore read or delivery attempt. The schedule is unchanged.
+  if (denyOutboundDelivery(res)) return
 
   try {
     const today = new Date()

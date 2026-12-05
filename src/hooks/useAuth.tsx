@@ -14,6 +14,7 @@ import { welcomeUser } from '../lib/welcomeUser'
 import { signupAcquisition } from '../lib/acquisition'
 import { sendInitialVerification, rememberVerificationDelivery } from '../lib/signupVerification'
 import { auth } from '../lib/firebaseApp'
+import { assertClientDelivery } from '../lib/outboundDeliveryPolicy'
 
 // Firestore (lib/db) is loaded on demand: a signed-out visitor on the public
 // landing/signup pages never needs it, and it is the largest SDK in the app.
@@ -164,6 +165,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   async function resetPassword(email: string) {
+    assertClientDelivery()
     await sendPasswordResetEmail(auth, email)
   }
 
@@ -182,6 +184,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function resendVerificationEmail() {
     if (!auth.currentUser) return
+    assertClientDelivery()
     await sendEmailVerification(auth.currentUser)
     rememberVerificationDelivery(auth.currentUser.uid, 'sent')
   }

@@ -10,10 +10,12 @@ vi.mock('../../lib/metaPixel', () => ({ trackCompletedRegistration: s.track }))
 vi.mock('firebase/auth', () => ({ getAdditionalUserInfo: () => ({ isNewUser: true }), sendSignInLinkToEmail: vi.fn(), signInWithPhoneNumber: s.send, RecaptchaVerifier: class { clear() {} } }))
 import PasswordlessSignIn from './PasswordlessSignIn'
 beforeEach(() => {
+  // Trusted Production context for the delivery policy (setup only).
+  vi.stubEnv('VITE_VERCEL_ENV', 'production'); vi.stubEnv('VITE_FIREBASE_PROJECT_ID', 'idogs-app'); vi.stubGlobal('location', { origin: 'https://idogs.com.au' })
   s.send.mockReset().mockResolvedValue({ confirm: s.confirm }); s.confirm.mockReset().mockResolvedValue({ user: { uid: 'qa-phone', phoneNumber: '+16505553434' } }); s.finish.mockReset().mockResolvedValue(undefined); s.track.mockReset()
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ emailLink: true, phone: true, phoneTestOnly: true }) }))
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 async function phoneForm() {
   let view: ReturnType<typeof create>
   await act(async () => { view = create(createElement(MemoryRouter, null, createElement(PasswordlessSignIn, { next: '/app/start', signup: true })), { createNodeMock: () => ({}) }) })

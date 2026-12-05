@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { FieldValue } from 'firebase-admin/firestore'
+import { outboundDeliveryPolicy } from '../_lib/outbound-delivery-policy.js'
 
 const TARGET_WINDOW_MS = 24 * 60 * 60 * 1000
 const ACTOR_WINDOW_MS = 60 * 60 * 1000
@@ -27,7 +28,7 @@ export const safeProviderCode = value => safeToken(value, 'unknown_error')
 
 export function logPasswordResetDiagnostic(logger, fields) {
   const entry = { event: 'super_admin_password_reset_failed', stage: fields.stage, requestId: safeRequestId(fields.requestId) }
-  if (fields.stage === 'firebase_reset_link_generation') entry.code = safeProviderCode(fields.code)
+  if (fields.stage === 'firebase_reset_link_generation' || fields.stage === 'delivery_policy') entry.code = safeProviderCode(fields.code)
   if (fields.stage === 'resend_delivery') {
     entry.status = Number.isInteger(fields.status) ? fields.status : 0
     entry.code = safeProviderCode(fields.code)
@@ -124,6 +125,8 @@ export function passwordResetEmailHtml({ resetLink }) {
 }
 
 export async function sendPasswordResetViaResend({ email, resetLink, fetchImpl = fetch }) {
+  const policy = outboundDeliveryPolicy()
+  if (!policy.allowed) throw new PasswordResetError(503, 'Password reset email could not be delivered', 'delivery_failed', { stage: 'delivery_policy', status: 0, code: policy.reason })
   const response = await fetchImpl('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
@@ -138,6 +141,12 @@ export async function sendPasswordResetViaResend({ email, resetLink, fetchImpl =
 }
 
 export async function performPasswordResetDelivery({ auth, auditRef, target, continueUrl, fetchImpl, requestId, logger = console.error }) {
+  // Deny before even generating a reset link outside a confirmed Production context.
+  const policy = outboundDeliveryPolicy()
+  if (!policy.allowed) {
+    logPasswordResetDiagnostic(logger, { stage: 'delivery_policy', code: policy.reason, requestId })
+    throw new PasswordResetError(503, 'Password reset email could not be delivered')
+  }
   let resetLink
   try {
     resetLink = await auth.generatePasswordResetLink(target.email, { url: continueUrl })

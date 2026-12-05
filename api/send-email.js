@@ -20,6 +20,7 @@
 
 import { initializeApp, getApps, cert } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
+import { denyOutboundDelivery } from './_lib/outbound-delivery-policy.js'
 
 if (!getApps().length) {
   initializeApp({
@@ -63,6 +64,8 @@ export default async function handler(req, res) {
   if (!to_email || !subject || !message) {
     return res.status(400).json({ error: 'Missing required fields' })
   }
+
+  if (denyOutboundDelivery(res)) return
 
   try {
     const response = await fetch('https://api.resend.com/emails', {

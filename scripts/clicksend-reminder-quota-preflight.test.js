@@ -20,7 +20,7 @@ class Store {
 const now=new Date('2026-10-23T11:00:00.000Z')
 const profile=()=>({smsAddonStatus:'active',smsCreditsUsed:0,smsCreditsLimit:20,
  smsPeriodStart:'2026-10-01T00:00:00.000Z',smsPeriodEnd:'2026-11-01T00:00:00.000Z'})
-const env={CLICKSEND_USERNAME:'synthetic',CLICKSEND_API_KEY:'synthetic'}
+const env={VERCEL_ENV:'production',FIREBASE_PROJECT_ID:'idogs-app',APP_URL:'https://idogs.com.au',CLICKSEND_USERNAME:'synthetic',CLICKSEND_API_KEY:'synthetic'}
 const request=(id,sendProvider)=>({db:id.db,tenantId:'qa',phone:'+61412345678',
  message:'iDogs vaccination reminder QA',eventType:'vaccine',
  sourceRecordId:'record-synthetic',milestoneKey:'2026-10-23',

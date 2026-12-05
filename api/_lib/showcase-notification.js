@@ -46,7 +46,9 @@
 // used for To/Reply-To is ever read from client-supplied request data —
 // see isSafeEmailHeaderValue() below and each call site's own comment
 // for where every address actually comes from.
-const HEADER_SAFE_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+import { outboundDeliveryPolicy } from './outbound-delivery-policy.js'
+
+const HEADER_SAFE_EMAIL_PATTERN =/^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 // Defense-in-depth guard applied immediately before any address is used
 // as a To/Reply-To value — independent of whatever validation a caller
@@ -66,6 +68,8 @@ function isSafeEmailHeaderValue(value) {
 export async function sendShowcaseEnquiryNotification({ breederEmail, litterName, puppyName, enquirerName, enquirerEmail, enquirerPhone, message }) {
   const { RESEND_API_KEY } = process.env
   if (!RESEND_API_KEY) return { notified: false, errorCode: null }
+  const policy = outboundDeliveryPolicy()
+  if (!policy.allowed) return { notified: false, errorCode: policy.reason }
   if (!breederEmail) return { notified: false, errorCode: 'RECIPIENT_EMAIL_UNAVAILABLE' }
 
   const subject = puppyName ? `🐾 New enquiry about ${puppyName}` : `🐾 New enquiry — ${litterName}`
@@ -118,6 +122,8 @@ export async function sendShowcaseEnquiryNotification({ breederEmail, litterName
 export async function sendShowcaseEnquiryConfirmation({ buyerEmail, buyerName, litterName, puppyName, kennelName, breederEmail }) {
   const { RESEND_API_KEY } = process.env
   if (!RESEND_API_KEY) return { sent: false, errorCode: null }
+  const policy = outboundDeliveryPolicy()
+  if (!policy.allowed) return { sent: false, errorCode: policy.reason }
   if (!isSafeEmailHeaderValue(buyerEmail)) return { sent: false, errorCode: 'BUYER_EMAIL_UNAVAILABLE' }
 
   const breederDisplayName = kennelName || 'the breeder'

@@ -3,6 +3,7 @@ import {
 } from 'firebase/auth'
 import { auth } from './firebase'
 import { safeAppReturnTo } from './returnTo'
+import { assertClientDelivery, DELIVERY_DENIED_MESSAGE, isDeliveryDenied } from './outboundDeliveryPolicy'
 
 // Production-safe "add email & password sign-in" for an existing account
 // (typically a customer who signed up with SMS only).
@@ -93,6 +94,7 @@ export async function sendAddEmailLink(user: User, requestedEmail: string, origi
   const uid = user.uid
   assertSameSession(uid)
   if (user.email) throw new Error('This account already has an email address.')
+  assertClientDelivery()
   const email = normalizeEmail(requestedEmail)
   const target = safeAppReturnTo(next)
   const nextParam = next && target !== '/app/dashboard' && target !== '/app/settings' ? `&next=${encodeURIComponent(target)}` : ''
@@ -149,6 +151,7 @@ export async function addPasswordToVerifiedEmail(
 }
 
 export function emailPasswordLinkErrorMessage(err: unknown): string {
+  if (isDeliveryDenied(err)) return DELIVERY_DENIED_MESSAGE
   const m = err instanceof Error ? err.message : String(err || '')
   if (/email-not-verified/.test(m)) return 'Verify your email address first, then come back here to set a password.'
   if (/email-already-in-use|credential-already-in-use|account-exists-with-different-credential|email-exists/.test(m)) {

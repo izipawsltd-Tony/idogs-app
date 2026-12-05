@@ -2,6 +2,7 @@
 // Sends email via Vercel serverless /api/send-email (Resend backend)
 
 import { getAuth } from 'firebase/auth'
+import { assertClientDelivery } from './outboundDeliveryPolicy'
 import { buildTransferEmailMessage, TRANSFER_EMAIL_ACTION_LABEL, TRANSFER_EMAIL_ACTION_URL } from './transferEmailCopy'
 
 async function sendEmail(params: {
@@ -16,6 +17,7 @@ async function sendEmail(params: {
   if (!currentUser) {
     throw new Error('Must be signed in to send email')
   }
+  assertClientDelivery()
   const idToken = await currentUser.getIdToken()
 
   const res = await fetch('/api/send-email', {
