@@ -1,6 +1,6 @@
 import { createElement } from 'react'
 import { act, create } from 'react-test-renderer'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const state=vi.hoisted(()=>({create:vi.fn(),profile:vi.fn(),verifyEmail:vi.fn(),api:null as any}))
 vi.mock('../lib/firebase',()=>({auth:{}}))
 vi.mock('../lib/firebaseApp',()=>({auth:{}}))
@@ -11,7 +11,13 @@ vi.mock('firebase/auth',()=>({
 vi.mock('../lib/db',()=>({createUserProfile:state.profile,getUserProfile:vi.fn().mockResolvedValue(null),getUserProfileFromServer:vi.fn(),updateUserProfile:vi.fn(),deleteUserData:vi.fn()}))
 import {AuthProvider,useAuth} from './useAuth'
 function Capture(){state.api=useAuth();return null}
+afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals()})
 beforeEach(async()=>{
+ // Delivery is mocked above. Exercise the positive policy without any network.
+ vi.stubEnv('VITE_VERCEL_ENV','production')
+ vi.stubEnv('VITE_VERCEL_TARGET_ENV','production')
+ vi.stubEnv('VITE_FIREBASE_PROJECT_ID','idogs-app')
+ vi.stubGlobal('location',{origin:'https://www.idogs.com.au'})
  state.create.mockReset().mockResolvedValue({user:{uid:'synthetic',email:'qa@example.invalid',delete:vi.fn()}})
  state.verifyEmail.mockReset().mockResolvedValue(undefined)
  state.profile.mockReset().mockResolvedValue(undefined)
