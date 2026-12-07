@@ -8,7 +8,16 @@
 //   2. the build is bound to the live Firebase project 'idogs-app';
 //   3. the page is served from a confirmed canonical Production origin.
 // Vite's generic production mode (import.meta.env.PROD / MODE) is NOT a
-// signal, and no QA flag can enable delivery. Missing, malformed, Preview, QA
+// signal, and no QA flag can enable delivery.
+//
+// One non-delivery exception (CI journey E2E only): when the Firebase Auth SDK
+// is connected to the LOCAL emulator, a send never leaves the machine. That is
+// the case only when ALL hold, by exact comparison: VITE_FIREBASE_EMULATOR is
+// '1', the page is served from 127.0.0.1 or localhost (the same condition
+// ./firebaseApp uses to connect the emulator), and the Firebase project is a
+// 'demo-*' project, which Firebase never connects to real services. A real
+// project id (including 'idogs-app') or any non-loopback origin is denied as
+// before, and the server policy is unchanged. Missing, malformed, Preview, QA
 // or mismatched values are denied.
 //
 // External precondition: VITE_VERCEL_ENV exists only if the Production Vercel
@@ -25,7 +34,18 @@ export const DELIVERY_DENIED_MESSAGE = 'Email and SMS delivery is not available 
 
 export type DeliveryPolicy = { allowed: boolean; reason: string }
 
-export function clientDeliveryPolicy(input: { vercelEnv?: unknown; vercelTargetEnv?: unknown; firebaseProjectId?: unknown; origin?: unknown }): DeliveryPolicy {
+const LOOPBACK_HOSTS: readonly string[] = ['127.0.0.1', 'localhost']
+const DEMO_PROJECT_ID = /^demo-[a-z0-9-]+$/
+
+/** True only for a local-emulator build where no message can be delivered. */
+export function isLocalEmulatorOnly(input: { emulatorFlag?: unknown; firebaseProjectId?: unknown; hostname?: unknown }): boolean {
+  return input.emulatorFlag === '1'
+    && typeof input.hostname === 'string' && LOOPBACK_HOSTS.includes(input.hostname)
+    && typeof input.firebaseProjectId === 'string' && DEMO_PROJECT_ID.test(input.firebaseProjectId)
+}
+
+export function clientDeliveryPolicy(input: { vercelEnv?: unknown; vercelTargetEnv?: unknown; firebaseProjectId?: unknown; origin?: unknown; emulatorFlag?: unknown; hostname?: unknown }): DeliveryPolicy {
+  if (isLocalEmulatorOnly(input)) return { allowed: true, reason: 'LOCAL_EMULATOR_NO_DELIVERY' }
   if (input.vercelEnv !== 'production') return { allowed: false, reason: 'DELIVERY_NOT_PRODUCTION_TARGET' }
   if (input.vercelTargetEnv !== undefined && input.vercelTargetEnv !== 'production') return { allowed: false, reason: 'DELIVERY_NOT_PRODUCTION_TARGET' }
   if (input.firebaseProjectId !== PRODUCTION_FIREBASE_PROJECT_ID) return { allowed: false, reason: 'DELIVERY_FIREBASE_MISMATCH' }
@@ -40,6 +60,8 @@ export function currentClientDeliveryPolicy(): DeliveryPolicy {
     vercelTargetEnv: env.VITE_VERCEL_TARGET_ENV,
     firebaseProjectId: env.VITE_FIREBASE_PROJECT_ID,
     origin: typeof location === 'undefined' ? undefined : location.origin,
+    emulatorFlag: env.VITE_FIREBASE_EMULATOR,
+    hostname: typeof location === 'undefined' ? undefined : location.hostname,
   })
 }
 

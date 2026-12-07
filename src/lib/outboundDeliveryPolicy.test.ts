@@ -49,6 +49,33 @@ describe('client delivery policy', () => {
   })
 })
 
+describe('local emulator exception (CI journey only)', () => {
+  const emu = { emulatorFlag: '1', firebaseProjectId: 'demo-idogs-journey', hostname: '127.0.0.1' }
+  it('allows a demo-* project on loopback with the emulator flag', () => {
+    expect(clientDeliveryPolicy(emu)).toEqual({ allowed: true, reason: 'LOCAL_EMULATOR_NO_DELIVERY' })
+    expect(clientDeliveryPolicy({ ...emu, hostname: 'localhost' }).allowed).toBe(true)
+  })
+  it.each([
+    ['flag missing', { ...emu, emulatorFlag: undefined }],
+    ['flag not exactly 1', { ...emu, emulatorFlag: 'true' }],
+    ['real Production project', { ...emu, firebaseProjectId: 'idogs-app' }],
+    ['staging project', { ...emu, firebaseProjectId: 'idogs-app-staging' }],
+    ['QA project', { ...emu, firebaseProjectId: 'idogs-igv1-qa-261201-a7f3' }],
+    ['demo prefix not at start', { ...emu, firebaseProjectId: 'x-demo-idogs' }],
+    ['missing project', { ...emu, firebaseProjectId: undefined }],
+    ['Preview host', { ...emu, hostname: 'idogs-app-staging.vercel.app' }],
+    ['Production host', { ...emu, hostname: 'idogs.com.au' }],
+    ['missing host', { ...emu, hostname: undefined }],
+  ])('denies %s', (_name, input) => { expect(clientDeliveryPolicy(input).allowed).toBe(false) })
+  it('reads the emulator flag, project and live hostname at runtime', () => {
+    context({ VITE_FIREBASE_EMULATOR: '1', VITE_FIREBASE_PROJECT_ID: 'demo-idogs-journey' })
+    vi.stubGlobal('location', { origin: 'http://127.0.0.1:4174', hostname: '127.0.0.1' })
+    expect(currentClientDeliveryPolicy()).toEqual({ allowed: true, reason: 'LOCAL_EMULATOR_NO_DELIVERY' })
+    vi.stubGlobal('location', { origin: 'https://idogs-app-staging.vercel.app', hostname: 'idogs-app-staging.vercel.app' })
+    expect(currentClientDeliveryPolicy().allowed).toBe(false)
+  })
+})
+
 describe('client wrappers make zero Firebase delivery calls when denied', () => {
   const user = { uid: 'u1', email: 'qa@example.invalid', emailVerified: false } as User
   it('denies initial verification without claiming it was sent', async () => {
