@@ -1,3 +1,4 @@
+import PrivacyPreferencesLink from '../components/PrivacyPreferencesLink'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
@@ -401,6 +402,7 @@ export default function LandingPage() {
                   <Link to="/privacy">Privacy Policy</Link>
                   <Link to="/terms">Terms of Use</Link>
                   <a href="mailto:hello@idogs.com.au">Contact: hello@idogs.com.au</a>
+                  <PrivacyPreferencesLink />
                 </div>
               </div>
             </div>
@@ -607,7 +609,7 @@ const LV2_CSS = `
   .lv2-page .sms-credit span { color:var(--ink-soft); font-size:13px; }
   .lv2-page .pricing-footnote { margin:18px 0 0; text-align:center; color:var(--ink-soft); font-size:13px; }
   @media (max-width: 760px) {
-    .lv2-page .pricing-grid { grid-template-columns:1fr; }
+    .lv2-page .pricing-grid { grid-template-columns:minmax(0,1fr); }
     .lv2-page .pricing-card { padding:24px; }
     .lv2-page .pricing-card-head { flex-direction:column; gap:8px; }
     .lv2-page .pricing-price span { font-size:42px; }
@@ -627,7 +629,7 @@ const LV2_CSS = `
   .lv2-page h1, .lv2-page h2, .lv2-page h3, .lv2-page .display { font-family:'Fraunces','Georgia',serif; font-weight:600; line-height:1.08; letter-spacing:-0.01em; }
   .lv2-page .wrap { max-width:var(--maxw); margin:0 auto; padding:0 24px; }
   .lv2-page a:focus-visible, .lv2-page button:focus-visible, .lv2-page [tabindex]:focus-visible { outline:3px solid var(--brass); outline-offset:2px; border-radius:6px; }
-  .lv2-page .btn { display:inline-flex; align-items:center; justify-content:center; min-height:44px; border-radius:999px; font-family:inherit; font-weight:700; cursor:pointer; text-decoration:none; border:none; }
+  .lv2-page .btn { max-width:100%; box-sizing:border-box; white-space:normal; text-align:center; display:inline-flex; align-items:center; justify-content:center; min-height:44px; border-radius:999px; font-family:inherit; font-weight:700; cursor:pointer; text-decoration:none; border:none; }
 
   .lv2-page header.nav { position:sticky; top:0; z-index:40; background:rgba(22,48,43,.94); backdrop-filter:blur(8px); }
   .lv2-page .nav-inner { display:flex; align-items:center; justify-content:space-between; padding:12px 24px; max-width:var(--maxw); margin:0 auto; gap:16px; }
@@ -668,7 +670,7 @@ const LV2_CSS = `
   .lv2-page .hv-poster { position:relative; border-radius:12px; overflow:hidden; }
   .lv2-page .hv-shot { aspect-ratio:1/1; background:repeating-linear-gradient(135deg,#274a42 0 14px,#22443c 14px 28px); display:grid; place-items:center; text-align:center; color:var(--on-forest-soft); font-size:13px; padding:16px; }
   /* unused after hero simplification */
-  .lv2-page .hv-strip { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+  .lv2-page .hv-strip { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; margin-top:12px; }
   .lv2-page .hv-mini { background:var(--forest); border-radius:8px; padding:6px; }
   .lv2-page .hv-mini .m { aspect-ratio:9/6; background:repeating-linear-gradient(135deg,#2b4c44 0 10px,#264640 10px 20px); border-radius:5px; display:grid; place-items:center; font-size:11px; color:var(--on-forest-soft); text-align:center; padding:6px; }
   .lv2-page .hv-mini img.m, .lv2-page .hv-mini video.m { object-fit:cover!important; object-position:center top; background:var(--forest); padding:0; }
@@ -680,7 +682,8 @@ const LV2_CSS = `
 
   .lv2-page section.block { padding:72px 0; scroll-margin-top:80px; }
   .lv2-page section.block.alt { background:var(--bone-2); }
-  .lv2-page .path { scroll-margin-top:80px; }
+  .lv2-page .path { scroll-margin-top:80px; min-width:0; }
+  .lv2-page .path h3, .lv2-page .path .plead, .lv2-page .path li { overflow-wrap:anywhere; }
   .lv2-page .kicker { font-size:13px; letter-spacing:.12em; text-transform:uppercase; color:var(--brass-lo); font-weight:700; margin-bottom:12px; }
   .lv2-page .block h2 { font-size:clamp(28px,3.4vw,40px); margin:0 0 14px; max-width:24ch; }
   .lv2-page .lead { font-size:17px; color:var(--ink-soft); max-width:62ch; margin:0; }
@@ -695,7 +698,7 @@ const LV2_CSS = `
   .lv2-page .frame-mobile img.ph-mobile, .lv2-page .frame-mobile video.ph-mobile { object-fit:cover!important; background:var(--bone-2); padding:0; }
   .lv2-page .shot-cap { text-align:center; font-size:13px; color:var(--ink-soft); margin-top:10px; }
 
-  .lv2-page .paths { display:grid; grid-template-columns:1fr 1fr; gap:24px; margin-top:20px; }
+  .lv2-page .paths { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:24px; margin-top:20px; }
   .lv2-page .path { background:var(--bone); border:1px solid var(--line); border-radius:var(--radius); padding:30px 28px; }
   .lv2-page section.block.alt .path { background:#fff; }
   .lv2-page .path h3 { font-size:23px; margin:0 0 8px; }
@@ -707,7 +710,7 @@ const LV2_CSS = `
   .lv2-page .btn-path { background:var(--forest); color:var(--on-forest); padding:12px 22px; font-size:15px; font-weight:700; }
   .lv2-page .btn-path:hover { background:var(--forest-2); }
 
-  .lv2-page .pillars { display:grid; grid-template-columns:repeat(3,1fr); gap:18px; margin-top:20px; }
+  .lv2-page .pillars { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; margin-top:20px; }
   .lv2-page .pillar { background:var(--bone); border:1px solid var(--line); border-radius:var(--radius); padding:22px; }
   .lv2-page section.block.alt .pillar { background:#fff; }
   .lv2-page .pillar h4 { font-family:'Fraunces',serif; font-size:17px; margin:0 0 6px; }
@@ -737,8 +740,8 @@ const LV2_CSS = `
   .lv2-page .ai-flow { display:flex; flex-direction:column; gap:8px; list-style:none; padding:0; margin:0; }
   .lv2-page .ai-flow li { background:rgba(245,241,232,.06); border:1px solid rgba(245,241,232,.14); border-radius:8px; padding:10px 14px; font-size:14px; display:flex; align-items:center; gap:10px; color:var(--on-forest); }
   .lv2-page .ai-flow li .n { color:var(--brass); font-weight:800; }
-  .lv2-page .steps { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; }
-  .lv2-page .steps.steps-3 { grid-template-columns:repeat(3,1fr); }
+  .lv2-page .steps { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; }
+  .lv2-page .steps.steps-3 { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .lv2-page .step { background:var(--bone); border:1px solid var(--line); border-radius:var(--radius); padding:20px; }
   .lv2-page section.block.alt .step { background:#fff; }
   .lv2-page .step .n { font-family:'Fraunces',serif; color:var(--brass-lo); font-size:26px; }
@@ -755,6 +758,8 @@ const LV2_CSS = `
   .lv2-page .foot-col h5 { color:var(--on-forest); font-size:13px; letter-spacing:.05em; text-transform:uppercase; margin:0 0 12px; }
   .lv2-page .foot-col a, .lv2-page .foot-col span { display:block; color:var(--on-forest-soft); text-decoration:none; padding:7px 0; min-height:auto; font-size:14px; }
   .lv2-page .foot-col a:hover { color:var(--on-forest); }
+  .lv2-page .foot-col .privacy-pref-link { display:block; color:var(--on-forest-soft); text-decoration:none !important; padding:7px 0 !important; min-height:auto; font-size:14px; text-align:left; }
+  .lv2-page .foot-col .privacy-pref-link:hover { color:var(--on-forest); }
   .lv2-page .foot-col .pending { color:#6f847c; font-size:12.5px; }
   .lv2-page .foot-cols { display:flex; gap:56px; flex-wrap:wrap; }
   .lv2-page .foot-legal { max-width:64ch; margin-top:26px; padding-top:18px; border-top:1px solid rgba(255,255,255,.08); font-size:12.5px; color:#6f847c; }
@@ -764,14 +769,14 @@ const LV2_CSS = `
   .lv2-page .sticky-cta .btn { width:100%; }
 
   @media (max-width:900px){
-    .lv2-page .hero-grid{grid-template-columns:1fr;gap:34px;}
-    .lv2-page .shots{grid-template-columns:1fr;justify-items:center;}
+    .lv2-page .hero-grid{grid-template-columns:minmax(0,1fr);gap:34px;}
+    .lv2-page .shots{grid-template-columns:minmax(0,1fr);justify-items:center;}
     .lv2-page .frame-desktop, .lv2-page .frame-mobile{max-width:420px;width:100%;}
-    .lv2-page .paths{grid-template-columns:1fr;}
-    .lv2-page .pillars{grid-template-columns:1fr 1fr;}
-    .lv2-page .steps{grid-template-columns:1fr 1fr;}
-    .lv2-page .steps.steps-3{grid-template-columns:1fr 1fr;}
-    .lv2-page .ai-card{grid-template-columns:1fr;}
+    .lv2-page .paths{grid-template-columns:minmax(0,1fr);}
+    .lv2-page .pillars{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+    .lv2-page .steps{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+    .lv2-page .steps.steps-3{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+    .lv2-page .ai-card{grid-template-columns:minmax(0,1fr);}
     .lv2-page .nav-links{display:none;}
     .lv2-page .nav-right .nav-login{display:none;}
     .lv2-page .hamburger{display:inline-flex;}
@@ -779,8 +784,8 @@ const LV2_CSS = `
   @media (max-width:620px){
     .lv2-page section.block{padding:52px 0;}
     .lv2-page .hero{padding:52px 0 44px;}
-    .lv2-page .pillars{grid-template-columns:1fr;}
-    .lv2-page .steps, .lv2-page .steps.steps-3{grid-template-columns:1fr;}
+    .lv2-page .pillars{grid-template-columns:minmax(0,1fr);}
+    .lv2-page .steps, .lv2-page .steps.steps-3{grid-template-columns:minmax(0,1fr);}
     .lv2-page .life-row{flex-direction:column;gap:12px;}
     .lv2-page .life-stage{text-align:left;display:flex;align-items:center;gap:14px;padding:14px 16px;background:var(--bone);border:1px solid var(--line);border-radius:10px;}
     .lv2-page section.block.alt .life-stage{background:#fff;}

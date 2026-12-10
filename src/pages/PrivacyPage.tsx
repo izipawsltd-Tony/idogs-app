@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import PrivacyPreferencesLink from '../components/PrivacyPreferencesLink'
 import LegalNav from '../components/legal/LegalNav'
 import { DELETION_POLICY } from '../../shared/account-deletion-copy.js'
 import AIProviderRetention from '../components/legal/AIProviderRetention'
@@ -45,7 +46,7 @@ export default function PrivacyPage() {
             <p>We do <strong>not</strong> sell your personal information to third parties.</p>
             <p><strong>iDogs Scan (optional):</strong> If you choose to scan a document and allow it, iDogs sends that photo or PDF to Anthropic to read the dog and health record details. Documents can contain names, addresses and vet contact details. You can enter records manually instead.</p>
             <AIProviderRetention />
-            <p><strong>Optional advertising measurement:</strong> If you choose “Allow ad measurement”, Meta Pixel shares visits to our home and signup pages and successful registrations with Meta (Facebook) to measure and improve our advertising. Meta may receive page URLs, IP address, browser information and advertising cookies. We do not send form entries, account contact details, dog records or documents through this integration. It does not run in the native app or on private account pages. You can decline or withdraw permission using “Ad privacy choices” on our home or signup page. Declining does not affect your ability to use iDogs. See <a href="https://www.facebook.com/privacy/policy/" target="_blank" rel="noopener noreferrer">Meta’s privacy policy</a> for how Meta handles this information.</p>
+            <p><strong>Optional advertising measurement:</strong> If you choose “Allow ad measurement”, Meta Pixel shares visits to our home and signup pages and successful registrations with Meta (Facebook) to measure and improve our advertising. Meta may receive page URLs, IP address, browser information and advertising cookies. We do not send form entries, account contact details, dog records or documents through this integration. It does not run in the native app or on private account pages. You can decline or withdraw permission using “Privacy Preferences”, a link in the footer of our home page and in the footer of the signup and login pages, at the end of this policy, and in Settings after you sign in. Declining does not affect your ability to use iDogs. See <a href="https://www.facebook.com/privacy/policy/" target="_blank" rel="noopener noreferrer">Meta’s privacy policy</a> for how Meta handles this information.</p>
             <p><strong>Campaign source (first-party):</strong> If you arrive from one of our advertisements or links, your browser keeps the campaign labels from that link (for example utm_source, utm_campaign and the ad, ad set and campaign IDs) for up to 30 days. If you then create an account, we save these labels and the first page you landed on with your account so we can see which campaigns bring in real members. We only record whether a Facebook click ID was present, never its value. This information stays with iDogs and is not shared with Meta or anyone else, and it is saved whether or not you allow ad measurement. If you did not arrive from a campaign link, we record your source as “direct”.</p>
           </LegalSection>
 
@@ -87,7 +88,7 @@ export default function PrivacyPage() {
 
           <LegalSection title="8. Cookies and browser storage">
             <p>iDogs uses essential cookies and browser storage to keep you signed in (Firebase Authentication) and to make the Service work, for example remembering your ad privacy choice, sign-in links and the campaign labels described in section 3.</p>
-            <p>Advertising cookies are used only if you choose “Allow ad measurement”. Meta Pixel may then set Meta advertising cookies (such as _fbp) on our home and signup pages, as described in section 3. If you do not make that choice, we do not use advertising or tracking cookies. If you later withdraw permission using “Ad privacy choices”, Meta Pixel stops and we remove the Meta cookies our site can access.</p>
+            <p>Advertising cookies are used only if you choose “Allow ad measurement”. Meta Pixel may then set Meta advertising cookies (such as _fbp) on our home and signup pages, as described in section 3. If you do not make that choice, we do not use advertising or tracking cookies. If you later withdraw permission using “Privacy Preferences”, Meta Pixel stops and we remove the Meta cookies our site can access.</p>
             <p>You can disable cookies in your browser, but this will prevent you from logging in to the Service.</p>
           </LegalSection>
 
@@ -109,8 +110,12 @@ export default function PrivacyPage() {
 
       {/* Footer */}
       <div style={{ background: 'var(--dark)', padding: '24px', textAlign: 'center', fontSize: 13, color: 'rgba(255,255,255,0.4)' }}>
-        © 2026 iDogs · iziPaws Pty Ltd ABN 42 693 563 745 ·{' '}
-        <Link to="/terms" style={{ color: 'rgba(255,255,255,0.4)', textDecoration: 'none' }}>Terms of Service</Link>
+        <div>© 2026 iDogs · iziPaws Pty Ltd ABN 42 693 563 745</div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '4px 20px', marginTop: 8 }}>
+          <Link to="/terms" style={{ color: 'rgba(255,255,255,0.4)', textDecoration: 'none' }}>Terms of Service</Link>
+          <a href="mailto:hello@idogs.com.au" style={{ color: 'rgba(255,255,255,0.4)', textDecoration: 'none' }}>Contact Us</a>
+          <PrivacyPreferencesLink style={{ color: 'rgba(255,255,255,0.55)', fontSize: 13 }} />
+        </div>
       </div>
     </div>
   )
