@@ -19,7 +19,7 @@ export default function AppDownloadBanner() {
   return (
     <div role="region" aria-label="Get the iDogs app" data-testid="app-download-banner" style={{
       display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, margin: '12px 16px 0',
-      padding: '12px 14px', border: '1px solid #bfdbfe', background: '#eff6ff', borderRadius: 10,
+      padding: '12px 48px 12px 14px', position: 'relative', border: '1px solid #bfdbfe', background: '#eff6ff', borderRadius: 10,
     }}>
       <span style={{ flex: '1 1 200px', fontSize: 14, color: '#1e3a8a' }}>
         📱 <strong>Take iDogs with you.</strong> Get the mobile app for your dogs' records on the go.
@@ -29,7 +29,7 @@ export default function AppDownloadBanner() {
       <button type="button" aria-label="Dismiss app download banner" onClick={() => {
         try { localStorage.setItem(APP_PROMPT_DISMISS_KEY, '1') } catch { /* ignore */ }
         setDismissed(true)
-      }} style={{ background: 'none', border: 0, fontSize: 20, lineHeight: 1, cursor: 'pointer', color: '#1e3a8a', padding: 8, minWidth: 44, minHeight: 44 }}>×</button>
+      }} style={{ position: 'absolute', top: 0, right: 0, background: 'none', border: 0, fontSize: 20, lineHeight: 1, cursor: 'pointer', color: '#1e3a8a', padding: 8, minWidth: 44, minHeight: 44 }}>×</button>
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getAppStoreLinks, shouldShowAppPrompt } from './appDownloadPrompt'
+import { DEFAULT_IOS_APP_URL, getAppStoreLinks, shouldShowAppPrompt } from './appDownloadPrompt'
 
 describe('app download prompt', () => {
   const links = { ios: 'https://apps.apple.com/app/x', android: undefined }
@@ -12,6 +12,6 @@ describe('app download prompt', () => {
     expect(shouldShowAppPrompt({ links: {}, nativePlatform: undefined, dismissed: false })).toBe(false)
   })
   it('accepts only https urls', () => {
-    expect(getAppStoreLinks({ VITE_IDOGS_IOS_APP_URL: 'http://x.com', VITE_IDOGS_ANDROID_APP_URL: 'javascript:1' })).toEqual({ ios: undefined, android: undefined })
+    expect(getAppStoreLinks({ VITE_IDOGS_IOS_APP_URL: 'http://x.com', VITE_IDOGS_ANDROID_APP_URL: 'javascript:1' })).toEqual({ ios: DEFAULT_IOS_APP_URL, android: undefined })
   })
 })
