@@ -1,3 +1,4 @@
+import PrivacyPreferencesLink from '../components/PrivacyPreferencesLink'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
@@ -401,6 +402,7 @@ export default function LandingPage() {
                   <Link to="/privacy">Privacy Policy</Link>
                   <Link to="/terms">Terms of Use</Link>
                   <a href="mailto:hello@idogs.com.au">Contact: hello@idogs.com.au</a>
+                  <PrivacyPreferencesLink />
                 </div>
               </div>
             </div>
@@ -755,6 +757,8 @@ const LV2_CSS = `
   .lv2-page .foot-col h5 { color:var(--on-forest); font-size:13px; letter-spacing:.05em; text-transform:uppercase; margin:0 0 12px; }
   .lv2-page .foot-col a, .lv2-page .foot-col span { display:block; color:var(--on-forest-soft); text-decoration:none; padding:7px 0; min-height:auto; font-size:14px; }
   .lv2-page .foot-col a:hover { color:var(--on-forest); }
+  .lv2-page .foot-col .privacy-pref-link { display:block; color:var(--on-forest-soft); text-decoration:none !important; padding:7px 0 !important; min-height:auto; font-size:14px; text-align:left; }
+  .lv2-page .foot-col .privacy-pref-link:hover { color:var(--on-forest); }
   .lv2-page .foot-col .pending { color:#6f847c; font-size:12.5px; }
   .lv2-page .foot-cols { display:flex; gap:56px; flex-wrap:wrap; }
   .lv2-page .foot-legal { max-width:64ch; margin-top:26px; padding-top:18px; border-top:1px solid rgba(255,255,255,.08); font-size:12.5px; color:#6f847c; }

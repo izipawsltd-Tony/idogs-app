@@ -6,6 +6,7 @@ import EmailPasswordSettings from '../components/ui/EmailPasswordSettings'
 import AccountDeletion from '../components/ui/AccountDeletion'
 import { updateUserProfile } from '../lib/db'
 import { BREEDER_ID_CONFIG, suggestBreederIdType } from '../lib/utils'
+import PrivacyPreferencesLink from '../components/PrivacyPreferencesLink'
 import { REMINDER_TYPES } from '../components/ui/ReminderForm'
 import type { Reminder, ToastMessage } from '../types'
 
@@ -573,6 +574,9 @@ export default function SettingsPage({ toast }: Props) {
         </div>
         <div style={{ fontSize: 13, color: 'var(--mid)', lineHeight: 1.6 }}>
           Your dog profiles, health records, and documents are private by default. Public passport pages only show information you choose to share via QR code.
+        </div>
+        <div style={{ fontSize: 13, color: 'var(--mid)', lineHeight: 1.6, marginTop: 12 }}>
+          Advertising measurement on our public website is off unless you allow it. <PrivacyPreferencesLink style={{ color: 'var(--green)' }} />
         </div>
       </div>
     </div>
