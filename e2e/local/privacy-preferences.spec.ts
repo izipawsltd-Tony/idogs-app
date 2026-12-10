@@ -21,6 +21,16 @@ const pageViews = async (page: Page) => (await fbEvents(page)).filter(e => e[0] 
 const consent = (page: Page) => page.evaluate(() => localStorage.getItem('idogs-meta-consent-v1'))
 const link = (page: Page) => page.getByRole('button', { name: 'Privacy Preferences' }).filter({ visible: true }).first()
 
+// Scrolls to the link, logs layout diagnostics (CI-only failures at 320px are otherwise opaque) and clicks it.
+async function openPreferences(page: Page) {
+  const l = link(page)
+  await l.waitFor({ state: 'visible', timeout: 25_000 })
+  await l.scrollIntoViewIfNeeded()
+  const diag = await l.evaluate(e => { const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { vw: innerWidth, vh: innerHeight, sw: document.documentElement.scrollWidth, sx: scrollX, rect: [r.left, r.top, r.width, r.height].map(Math.round), top: top ? `${top.tagName}.${top.className}` : null, self: top === e } })
+  console.log('privacy-link-diag', JSON.stringify(diag))
+  await l.click({ timeout: 15_000 })
+}
+
 test.describe('Privacy Preferences', () => {
   // Every asset goes through request rewriting and the multi-step tests reload several times: allow a cold CI runner.
   test.setTimeout(90_000)
@@ -38,9 +48,9 @@ test.describe('Privacy Preferences', () => {
   test('footer link: grant, persist, withdraw, change, with real Pixel gating', async ({ page }) => {
     const meta = await setup(page)
     await page.goto(`${HOST}/`, { waitUntil: 'load' })
-    await link(page).scrollIntoViewIfNeeded()
+    await link(page).waitFor({ state: "visible", timeout: 25_000 }); await link(page).scrollIntoViewIfNeeded()
     expect(await link(page).evaluate(e => getComputedStyle(e).position)).toBe('static')
-    await link(page).click()
+    await openPreferences(page)
     const dialog = page.getByRole('dialog', { name: 'Privacy Preferences' })
     await expect(dialog).toBeVisible()
     await expect(dialog).toContainText('Not set')
@@ -54,7 +64,7 @@ test.describe('Privacy Preferences', () => {
     expect(await consent(page)).toBe('granted')
     await expect.poll(() => pageViews(page)).toBe(1)
     // reopen shows the stored choice; withdraw in one tap
-    await link(page).scrollIntoViewIfNeeded(); await link(page).click()
+    await openPreferences(page)
     await expect(dialog).toContainText('Ad measurement allowed')
     await dialog.getByRole('button', { name: 'Decline' }).click()
     expect(await consent(page)).toBe('denied')
@@ -72,7 +82,7 @@ test.describe('Privacy Preferences', () => {
     expect(await page.evaluate(() => typeof (window as any).fbq)).toBe('undefined') // fresh load, nothing loaded
     expect(await page.evaluate(() => document.cookie)).not.toMatch(/_fbp|_fbc/)
     // change back
-    await link(page).click()
+    await openPreferences(page)
     await expect(dialog).toContainText('Ad measurement declined')
     await dialog.getByRole('button', { name: 'Allow ad measurement' }).click()
     expect(await consent(page)).toBe('granted')
@@ -81,7 +91,7 @@ test.describe('Privacy Preferences', () => {
   test('declined visitor: Pixel never loads on home or signup', async ({ page }) => {
     const meta = await setup(page)
     await page.goto(`${HOST}/`, { waitUntil: 'load' })
-    await link(page).scrollIntoViewIfNeeded(); await link(page).click()
+    await openPreferences(page)
     await page.getByRole('dialog').getByRole('button', { name: 'Decline' }).click()
     await page.reload({ waitUntil: 'load' }); await page.goto(`${HOST}/signup`, { waitUntil: 'load' }); await page.waitForTimeout(400)
     expect(meta).toHaveLength(0)
@@ -118,7 +128,7 @@ test.describe('Privacy Preferences', () => {
     await setup(page)
     await page.goto(`${HOST}/privacy`, { waitUntil: 'load' })
     await expect(page.locator('body')).not.toContainText('Ad privacy choices')
-    await link(page).scrollIntoViewIfNeeded(); await link(page).click()
+    await openPreferences(page)
     await expect(page.getByRole('dialog', { name: 'Privacy Preferences' })).toBeVisible()
   })
 })
