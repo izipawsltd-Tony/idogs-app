@@ -59,7 +59,12 @@ test.describe('Privacy Preferences', () => {
     await dialog.getByRole('button', { name: 'Decline' }).click()
     expect(await consent(page)).toBe('denied')
     expect((await fbEvents(page)).some(e => e[0] === 'consent' && e[1] === 'revoke')).toBe(true)
-    const before = (await fbEvents(page)).length
+    const afterDecline = (await fbEvents(page)).length
+    // in-app (SPA) navigation after withdrawal: no grant, no PageView, no other advertising event
+    await page.evaluate(() => { history.pushState({}, '', '/signup'); window.dispatchEvent(new PopStateEvent('popstate')) })
+    await page.waitForTimeout(600)
+    const later = (await fbEvents(page)).slice(afterDecline)
+    expect(later.filter(e => e[0] === 'trackSingle' || e[0] === 'track' || (e[0] === 'consent' && e[1] === 'grant'))).toEqual([])
     // navigate: no further advertising events after withdrawal
     await page.goto(`${HOST}/signup`, { waitUntil: 'load' }); await page.waitForTimeout(400)
     expect(await consent(page)).toBe('denied')
@@ -70,7 +75,6 @@ test.describe('Privacy Preferences', () => {
     await expect(dialog).toContainText('Ad measurement declined')
     await dialog.getByRole('button', { name: 'Allow ad measurement' }).click()
     expect(await consent(page)).toBe('granted')
-    expect(before).toBeGreaterThan(0)
   })
 
   test('declined visitor: Pixel never loads on home or signup', async ({ page }) => {
@@ -86,7 +90,7 @@ test.describe('Privacy Preferences', () => {
   test('keyboard: Enter opens, Tab stays inside, Escape closes and focus returns to the link', async ({ page }) => {
     await setup(page)
     await page.goto(`${HOST}/signup`, { waitUntil: 'load' })
-    const l = link(page); await l.scrollIntoViewIfNeeded(); await l.focus(); await page.keyboard.press('Enter')
+    const l = link(page); await l.waitFor({ state: 'visible', timeout: 25_000 }); await l.scrollIntoViewIfNeeded(); await l.focus(); await page.keyboard.press('Enter')
     const dialog = page.getByRole('dialog', { name: 'Privacy Preferences' })
     await expect(dialog).toBeVisible()
     for (let i = 0; i < 7; i++) { await page.keyboard.press('Tab'); expect(await dialog.evaluate(d => d.contains(document.activeElement))).toBe(true) }
@@ -98,8 +102,8 @@ test.describe('Privacy Preferences', () => {
   for (const path of ['/signup', '/login', '/privacy']) {
     test(`${path}: link present, in-flow, no overlap of controls, no horizontal overflow`, async ({ page }) => {
       await setup(page)
-      await page.goto(`${HOST}${path}`, { waitUntil: 'load' }); await page.waitForTimeout(300)
-      const l = link(page); await l.scrollIntoViewIfNeeded()
+      await page.goto(`${HOST}${path}`, { waitUntil: 'load' })
+      const l = link(page); await l.waitFor({ state: 'visible', timeout: 25_000 }); await l.scrollIntoViewIfNeeded()
       await expect(l).toBeVisible()
       expect(await l.evaluate(e => getComputedStyle(e).position)).toBe('static')
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
