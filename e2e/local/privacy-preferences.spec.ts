@@ -22,6 +22,8 @@ const consent = (page: Page) => page.evaluate(() => localStorage.getItem('idogs-
 const link = (page: Page) => page.getByRole('button', { name: 'Privacy Preferences' }).filter({ visible: true }).first()
 
 test.describe('Privacy Preferences', () => {
+  // Every asset goes through request rewriting and the multi-step tests reload several times: allow a cold CI runner.
+  test.setTimeout(90_000)
   test('first visit: no floating privacy element, no banner, no Meta request, no fbq', async ({ page }) => {
     const meta = await setup(page)
     await page.goto(`${HOST}/`, { waitUntil: 'load' }); await page.waitForTimeout(500)
