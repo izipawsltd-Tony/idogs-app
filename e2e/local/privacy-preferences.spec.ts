@@ -60,11 +60,12 @@ test.describe('Privacy Preferences', () => {
     expect(await consent(page)).toBe('denied')
     expect((await fbEvents(page)).some(e => e[0] === 'consent' && e[1] === 'revoke')).toBe(true)
     const afterDecline = (await fbEvents(page)).length
-    // in-app (SPA) navigation after withdrawal: no grant, no PageView, no other advertising event
+    // in-app (SPA) navigation after withdrawal: only revoke is allowed
     await page.evaluate(() => { history.pushState({}, '', '/signup'); window.dispatchEvent(new PopStateEvent('popstate')) })
     await page.waitForTimeout(600)
     const later = (await fbEvents(page)).slice(afterDecline)
-    expect(later.filter(e => e[0] === 'trackSingle' || e[0] === 'track' || (e[0] === 'consent' && e[1] === 'grant'))).toEqual([])
+    // the ONLY call allowed after withdrawal is fbq('consent','revoke'); any other advertising call (track*, init, set, grant) fails
+    expect(later.filter(e => !(e[0] === 'consent' && e[1] === 'revoke'))).toEqual([])
     // navigate: no further advertising events after withdrawal
     await page.goto(`${HOST}/signup`, { waitUntil: 'load' }); await page.waitForTimeout(400)
     expect(await consent(page)).toBe('denied')
