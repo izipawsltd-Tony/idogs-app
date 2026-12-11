@@ -1,0 +1,84 @@
+name: QA 118 exception (native-hiding + authenticated Dashboard)
+
+# One-time Owner-approved exception (#103 comment 7619189252). Supplementary checks only.
+# Candidate source is checked out pinned at db618917; only the QA spec + QA config are overlaid from this branch.
+# Synthetic data only: Firebase Auth+Firestore EMULATORS, no secrets, no Production credentials, no deploys.
+on:
+  push:
+    branches: ['qa/118-exception-db618917']
+
+permissions:
+  contents: read
+
+env:
+  CANDIDATE_SHA: db618917160fee2b7d82d9f0ed5e5830f8085c0b
+
+jobs:
+  qa-exception:
+    name: QA exception (emulator, pinned db618917)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VITE_FIREBASE_EMULATOR: '1'
+      VITE_FIREBASE_API_KEY: emulator-only-key
+      VITE_FIREBASE_AUTH_DOMAIN: localhost
+      VITE_FIREBASE_PROJECT_ID: demo-idogs-journey
+      VITE_FIREBASE_STORAGE_BUCKET: demo-idogs-journey.appspot.com
+      VITE_FIREBASE_MESSAGING_SENDER_ID: '1'
+      VITE_FIREBASE_APP_ID: '1:1:web:1'
+    steps:
+      - name: Checkout the exact candidate SHA and overlay only the QA files
+        uses: actions/checkout@v4
+        with:
+          ref: db618917160fee2b7d82d9f0ed5e5830f8085c0b
+          fetch-depth: 0
+      - name: Overlay QA spec/config and prove application tree unchanged
+        run: |
+          set -euo pipefail
+          mkdir -p qa-out
+          {
+            test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA" && echo "SHA MATCH: OK $(git rev-parse HEAD)"
+            git fetch origin qa/118-exception-db618917
+            echo "QA branch tip: $(git rev-parse FETCH_HEAD)"
+            echo "--- diff candidate..QA branch tip (must list only QA files)"
+            git diff --name-only "$CANDIDATE_SHA" FETCH_HEAD
+            OTHER=$(git diff --name-only "$CANDIDATE_SHA" FETCH_HEAD | grep -vE '^(\.github/workflows/qa-118-|e2e/journey/qa-exception-banner\.spec\.ts$|playwright\.qa-exception\.config\.ts$)' || true)
+            test -z "$OTHER" && echo "APPLICATION TREE IDENTICAL: OK" || { echo "UNEXPECTED FILES: $OTHER"; exit 1; }
+            git checkout FETCH_HEAD -- e2e/journey/qa-exception-banner.spec.ts playwright.qa-exception.config.ts
+            echo "tree hash of src at candidate: $(git rev-parse $CANDIDATE_SHA:src)"
+            echo "tree hash of src at QA tip:    $(git rev-parse FETCH_HEAD:src)"
+          } 2>&1 | tee qa-out/00-sha-and-tree.log
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Setup Java for Firebase Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies and Chromium
+        run: |
+          npm ci 2>&1 | tee qa-out/01-npm-ci.log
+          npx playwright install --with-deps chromium 2>&1 | tee qa-out/02-playwright-install.log
+      - name: Build (emulator-only flag)
+        run: npx vite build 2>&1 | tee qa-out/03-build.log
+      - name: Run exception specs against Auth + Firestore emulators
+        env:
+          GCLOUD_PROJECT: demo-idogs-journey
+          PLAYWRIGHT_JUNIT_OUTPUT_NAME: qa-out/exception-junit.xml
+        run: >-
+          set -o pipefail; npx --yes firebase-tools@14.12.0 emulators:exec
+          --project demo-idogs-journey --only auth,firestore
+          'npx playwright test -c playwright.qa-exception.config.ts --reporter=list,junit' 2>&1 | tee qa-out/04-exception-e2e.log
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-118-exception-db618917
+          path: |
+            qa-out
+            playwright-report-qa-exception
+            test-results
+          retention-days: 30
