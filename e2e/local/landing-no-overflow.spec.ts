@@ -21,3 +21,26 @@ for (const width of [280, 300, 320, 343, 375, 390, 430]) {
     await ctx.close()
   })
 }
+
+// IGV1-UX-01 (Owner decision): no sticky/fixed bottom bar on the landing page. The in-content Start Free CTA
+// stays, and exactly one App promotion banner is shown (in flow, never floating).
+for (const width of [320, 390, 430]) {
+  test(`landing has no fixed bottom bar, keeps the hero Start Free CTA and one in-flow app banner at ${width}px`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width, height: 800 } })
+    const page = await ctx.newPage()
+    await page.route(/googleapis\.com|gstatic\.com|firebaseio\.com|facebook/, route => route.abort())
+    await page.goto('/', { waitUntil: 'load' })
+    await expect(page.locator('footer')).toBeAttached()
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+    const fixedBottom = await page.evaluate(() => [...document.querySelectorAll('body *')].filter(e => {
+      const cs = getComputedStyle(e)
+      return cs.position === 'fixed' && cs.display !== 'none' && e.getBoundingClientRect().bottom >= window.innerHeight - 2
+    }).map(e => `${e.tagName}.${String(e.className).slice(0, 30)}`))
+    expect(fixedBottom, `fixed bottom elements: ${fixedBottom.join(', ')}`).toEqual([])
+    const cta = page.locator('.hero a.btn-primary', { hasText: 'Start Free' })
+    await expect(cta).toHaveAttribute('href', '/signup')
+    await expect(page.getByTestId('app-download-banner')).toHaveCount(1)
+    expect(await page.getByTestId('app-download-banner').evaluate(e => getComputedStyle(e).position)).toBe('static')
+    await ctx.close()
+  })
+}

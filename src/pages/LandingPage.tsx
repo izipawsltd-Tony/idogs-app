@@ -6,6 +6,7 @@ import { fetchPublishedLandingMedia, type LandingSlotId, type PublishedLandingMe
 import { PLUS_MONTHLY_PRICE_AUD, LITTER_QUOTA_PLUS_ROLLING_12_MONTHS, EXTRA_LITTER_PRICE_AUD } from '../lib/pricingCopy'
 import PlusPromotion, { usePlusPromotion } from '../components/ui/PlusPromotion'
 import { LaunchCountdownLine, useOfferStatus } from '../components/billing/LaunchOfferCard'
+import AppDownloadBanner from '../components/ui/AppDownloadBanner'
 
 // ── iDogs Landing Page V2 (STAGING ONLY) ─────────────────────────
 // Ported from the approved design-review package:
@@ -104,6 +105,8 @@ export default function LandingPage() {
             </div>
           </div>
         </header>
+
+        <div className="wrap" style={{ paddingTop: 12 }}><AppDownloadBanner style={{ margin: 0 }} /></div>
 
         <main>
         <section className="hero" id="top">
@@ -411,9 +414,6 @@ export default function LandingPage() {
           </div>
         </footer>
 
-        <div className="sticky-cta">
-          <Link className="btn btn-primary" to="/signup">Start Free</Link>
-        </div>
       </div>
 
       {menuOpen && <MobileMenu onClose={() => setMenuOpen(false)} />}
@@ -765,8 +765,6 @@ const LV2_CSS = `
   .lv2-page .foot-legal { max-width:64ch; margin-top:26px; padding-top:18px; border-top:1px solid rgba(255,255,255,.08); font-size:12.5px; color:#6f847c; }
   .lv2-page .foot-copy { margin-top:10px; font-size:12.5px; color:#6f847c; }
 
-  .lv2-page .sticky-cta { display:none; position:fixed; bottom:0; left:0; right:0; z-index:50; background:rgba(22,48,43,.97); padding:12px 16px; padding-bottom:calc(12px + env(safe-area-inset-bottom)); border-top:1px solid var(--brass-lo); }
-  .lv2-page .sticky-cta .btn { width:100%; }
 
   @media (max-width:900px){
     .lv2-page .hero-grid{grid-template-columns:minmax(0,1fr);gap:34px;}
@@ -795,8 +793,6 @@ const LV2_CSS = `
     .lv2-page .flow-step:not(:last-child)::after{display:none;}
     .lv2-page .flow-step{width:100%;}
     .lv2-page .foot-cols{gap:30px;}
-    .lv2-page .sticky-cta{display:block;}
-    .lv2-page .final, .lv2-page footer{padding-bottom:90px;}
   }
   .lv2-page .choose { margin:22px 0 0; max-width:46ch; }
   .lv2-page .choose-lead { margin:0 0 12px; font-size:16px; color:var(--on-forest); overflow-wrap:anywhere; }
