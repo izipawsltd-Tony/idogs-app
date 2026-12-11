@@ -6,6 +6,7 @@ import { fetchPublishedLandingMedia, type LandingSlotId, type PublishedLandingMe
 import { PLUS_MONTHLY_PRICE_AUD, LITTER_QUOTA_PLUS_ROLLING_12_MONTHS, EXTRA_LITTER_PRICE_AUD } from '../lib/pricingCopy'
 import PlusPromotion, { usePlusPromotion } from '../components/ui/PlusPromotion'
 import { LaunchCountdownLine, useOfferStatus } from '../components/billing/LaunchOfferCard'
+import AppDownloadBanner from '../components/ui/AppDownloadBanner'
 
 // ── iDogs Landing Page V2 (STAGING ONLY) ─────────────────────────
 // Ported from the approved design-review package:
@@ -104,6 +105,8 @@ export default function LandingPage() {
             </div>
           </div>
         </header>
+
+        <div className="wrap" style={{ paddingTop: 12 }}><AppDownloadBanner style={{ margin: 0 }} /></div>
 
         <main>
         <section className="hero" id="top">

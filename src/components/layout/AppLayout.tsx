@@ -11,6 +11,7 @@ import { sidebarPurchasesUnavailableNotice } from '../../lib/nativeUpgradeCopy'
 import { Link } from 'react-router-dom'
 import type { ToastMessage, UserProfile } from '../../types'
 import SupportChatWidget from '../SupportChatWidget'
+import AppDownloadBanner from '../ui/AppDownloadBanner'
 
 interface Props {
   toast: (msg: string, type?: ToastMessage['type']) => void
@@ -804,6 +805,7 @@ export default function AppLayout({ toast }: Props) {
 
         {/* Page content */}
         <main style={{ flex: 1 }}>
+          <AppDownloadBanner />
           {/* Codex round 16: keying Outlet on the signed-in uid forces
               React to fully unmount the previous account's page instance
               and mount a completely fresh one on every account switch —
