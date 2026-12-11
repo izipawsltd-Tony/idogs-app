@@ -1,0 +1,166 @@
+name: QA 118 final (pinned db618917)
+
+# One bounded, read-only QA run for PR #118. The checkout step pins the exact candidate SHA, so this
+# workflow file (which lives only on the qa/118-final-qa-db618917 branch) does not change the candidate.
+# Synthetic data only: placeholder Firebase config, no secrets, no Production credentials, no deploys.
+on:
+  push:
+    branches: ['qa/118-final-qa-db618917']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CANDIDATE_SHA: db618917160fee2b7d82d9f0ed5e5830f8085c0b
+  BASELINE_SHA: 1c139a03103b001a12718c48fe66b13ac2986731
+  VITE_FIREBASE_API_KEY: ci-placeholder-api-key
+  VITE_FIREBASE_AUTH_DOMAIN: localhost
+  VITE_FIREBASE_PROJECT_ID: idogs-app
+  VITE_FIREBASE_STORAGE_BUCKET: ci-placeholder
+  VITE_FIREBASE_MESSAGING_SENDER_ID: '1'
+  VITE_FIREBASE_APP_ID: '1:1:web:1'
+
+jobs:
+  qa:
+    name: QA db618917 (tsc, vitest, build, e2e, banner/overflow/sticky checks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout the exact candidate SHA
+        uses: actions/checkout@v4
+        with:
+          ref: db618917160fee2b7d82d9f0ed5e5830f8085c0b
+          fetch-depth: 0
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Verify exact SHA and diff scope
+        run: |
+          set -euo pipefail
+          mkdir -p qa-out
+          {
+            echo "HEAD=$(git rev-parse HEAD)"
+            echo "EXPECTED=$CANDIDATE_SHA"
+            test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+            echo "SHA MATCH: OK"
+            git cat-file -e "$BASELINE_SHA^{commit}" && echo "baseline present: $BASELINE_SHA"
+            echo "files changed vs baseline: $(git diff --name-only "$BASELINE_SHA" HEAD | wc -l)"
+            git diff --name-only "$BASELINE_SHA" HEAD
+            echo "--- static checks"
+            grep -n "AppDownloadBanner" src/pages/LandingPage.tsx
+            grep -n "AppDownloadBanner" src/components/ui/AuthLayout.tsx src/components/layout/AppLayout.tsx
+            ! grep -n "sticky-cta" src/pages/LandingPage.tsx && echo "no sticky-cta in LandingPage: OK"
+            grep -n "apps.apple.com/au/app/idogs/id6823094602" src/lib/appDownloadPrompt.ts
+          } 2>&1 | tee qa-out/00-sha-and-static.log
+      - name: Install dependencies
+        run: npm ci 2>&1 | tee qa-out/01-npm-ci.log
+      - name: Typecheck
+        run: |
+          set -o pipefail
+          npx tsc --noEmit -p . 2>&1 | tee qa-out/02-tsc.log
+          echo "tsc exit OK"
+      - name: Unit tests (vitest, junit)
+        run: |
+          set -o pipefail
+          npx vitest run --reporter=default --reporter=junit --outputFile.junit=qa-out/vitest-junit.xml 2>&1 | tee qa-out/03-vitest.log
+      - name: Build
+        run: |
+          set -o pipefail
+          npx vite build 2>&1 | tee qa-out/04-build.log
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium 2>&1 | tee qa-out/05-playwright-install.log
+      - name: Local e2e (signup funnel, privacy preferences, overflow 280-430, no fixed bottom bar, one banner)
+        run: |
+          set -o pipefail
+          npx playwright test -c playwright.local.config.ts --reporter=list,junit 2>&1 | tee qa-out/06-e2e-local.log
+        env:
+          PLAYWRIGHT_JUNIT_OUTPUT_NAME: qa-out/e2e-junit.xml
+      - name: Banner / App Store link / dismiss / overflow screenshots (320,375,390,430,1440)
+        run: |
+          set -euo pipefail
+          (npx vite preview --host 127.0.0.1 --port 4173 --strictPort > qa-out/preview.log 2>&1 &)
+          sleep 4
+          mkdir -p qa-out/screens
+          cat > "$RUNNER_TEMP/qa-shots.mjs" <<'JS'
+          const { chromium } = await import(`${process.env.GITHUB_WORKSPACE}/node_modules/playwright/index.mjs`)
+          const APP = 'https://apps.apple.com/au/app/idogs/id6823094602'
+          const b = await chromium.launch()
+          const out = []
+          let fail = 0
+          const check = (name, ok, extra='') => { out.push(`${ok ? 'PASS' : 'FAIL'} ${name} ${extra}`); if (!ok) fail++ }
+          for (const w of [320, 375, 390, 430, 1440]) {
+            for (const path of ['/', '/login', '/signup']) {
+              const ctx = await b.newContext({ viewport: { width: w, height: 800 }, deviceScaleFactor: w > 800 ? 1 : 2 })
+              const p = await ctx.newPage()
+              await p.route(/googleapis\.com|gstatic\.com|firebaseio\.com|facebook/, r => r.abort())
+              await p.goto('http://127.0.0.1:4173' + path, { waitUntil: 'load' })
+              await p.waitForSelector('[data-testid=app-download-banner]', { timeout: 15000 }).catch(() => {})
+              const n = await p.getByTestId('app-download-banner').count()
+              check(`${path} @${w}: exactly one banner`, n === 1, `count=${n}`)
+              if (n === 1) {
+                const href = await p.locator('[data-testid=app-download-banner] a').first().getAttribute('href')
+                check(`${path} @${w}: GET href is the App Store listing`, href === APP, href)
+                const pos = await p.getByTestId('app-download-banner').evaluate(e => getComputedStyle(e).position)
+                check(`${path} @${w}: banner is in flow (static)`, pos === 'static', pos)
+              }
+              const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+              check(`${path} @${w}: no horizontal overflow`, over <= 0, `over=${over}`)
+              await p.screenshot({ path: `qa-out/screens/${path === '/' ? 'landing' : path.slice(1)}-${w}.png` })
+              if (path === '/') {
+                await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+                const fixedBottom = await p.evaluate(() => [...document.querySelectorAll('body *')].filter(e => { const cs = getComputedStyle(e); return cs.position === 'fixed' && cs.display !== 'none' && e.getBoundingClientRect().bottom >= window.innerHeight - 2 }).length)
+                check(`/ @${w}: no fixed bottom bar`, fixedBottom === 0, `fixed=${fixedBottom}`)
+                const hero = await p.locator('.hero a.btn-primary', { hasText: 'Start Free' }).getAttribute('href')
+                check(`/ @${w}: hero Start Free -> /signup`, hero === '/signup', hero)
+                if (w === 390) {
+                  await p.evaluate(() => window.scrollTo(0, 0))
+                  await p.getByTestId('app-download-banner').getByRole('button', { name: /dismiss/i }).click()
+                  check('dismiss hides banner', await p.getByTestId('app-download-banner').count() === 0)
+                  await p.reload({ waitUntil: 'load' })
+                  await p.waitForTimeout(1500)
+                  check('dismissal persists after reload', await p.getByTestId('app-download-banner').count() === 0)
+                }
+              }
+              await ctx.close()
+            }
+          }
+          {
+            const ctx = await b.newContext({ viewport: { width: 390, height: 800 } })
+            const p = await ctx.newPage()
+            await p.addInitScript(() => { document.documentElement.dataset.idogsNativePlatform = 'ios' })
+            await p.route(/googleapis\.com|gstatic\.com|firebaseio\.com|facebook/, r => r.abort())
+            for (const path of ['/', '/login', '/signup']) {
+              await p.goto('http://127.0.0.1:4173' + path, { waitUntil: 'load' })
+              await p.waitForTimeout(1500)
+              check(`${path}: banner hidden when native platform flag set`, await p.getByTestId('app-download-banner').count() === 0)
+            }
+            await ctx.close()
+          }
+          await b.close()
+          console.log(out.join('\n'))
+          console.log(`\nFAILURES: ${fail}`)
+          process.exit(fail ? 1 : 0)
+          JS
+          set -o pipefail
+          node "$RUNNER_TEMP/qa-shots.mjs" 2>&1 | tee qa-out/07-banner-checks.log
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## QA 118 final, pinned SHA $(git rev-parse HEAD)"
+            echo '```'
+            grep -hE "SHA MATCH|files changed|FAILURES|passed|failed|Tests |Test Files" qa-out/*.log || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload artifacts (logs, junit, screenshots, Playwright report)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-118-db618917
+          path: |
+            qa-out
+            playwright-report-local
+          retention-days: 30
