@@ -13,7 +13,7 @@ import {
   getDog, getDogs, getVaccineRecords, getWormingRecords, getHealthTests,
   addWormingReminder, getReminders, getActivityNotes, addActivityNote, updateActivityNote, deleteActivityNote,
   addVaccineRecord, deleteVaccineRecord, updateVaccineRecord, addHealthTest, updateHealthTest, deleteHealthTest, completeReminder, addReminder, updateReminder,
-  addWormingRecord, deleteWormingRecord,
+  addWormingRecord, deleteWormingRecord, updateWormingRecord, getShowcaseMediaUrls,
   getScanCount, deleteDog, updateDog, transferDogOwnership, getDogDocuments, deleteDocument, updateDocument, logAudit, syncLifeStage,
   getAuditLogs, type AuditEntry, isCurrentOwner, safeReadFirestoreErrorCode
 } from '../lib/db'
@@ -25,6 +25,7 @@ import {
   calculateLifeStage, parseDobStrict
 } from '../lib/utils'
 import type { Dog, VaccineRecord, WormingRecord, HealthTest, Reminder, ActivityNote, ToastMessage } from '../types'
+import { activeWormingReminder } from '../lib/wormingEdit'
 import { describeSaleAvailabilitySaveFailure, normalizeSaleAvailabilityErrorCode } from '../lib/saleAvailabilityError'
 import { resolvePedigreeRegister, resolveBreedingEligibility, nextPedigreeRegisterUpdate, initialTransferPedigreeRegister, pedigreeRegisterLabel } from '../lib/breedingCompliance'
 import { describeTransferFailure } from '../lib/transferError'
@@ -32,6 +33,7 @@ import { prepareImageForUpload } from '../lib/imageCompression'
 import { saveNoteWithPhoto, TimelinePhotoError } from '../lib/timelineNoteSave'
 import PhotoUpload from '../components/ui/PhotoUpload'
 import RecoveredDogHistory from '../components/ui/RecoveredDogHistory'
+import HistoricalPassport from '../components/ui/HistoricalPassport'
 import AIScan from '../components/ui/AIScan'
 import { sendTransferEmail } from '../lib/email'
 import { doc, updateDoc, addDoc, collection, getDocs, query, where, orderBy, deleteDoc, deleteField } from 'firebase/firestore'
@@ -1326,7 +1328,7 @@ export default function DogDetailPage({ toast }: Props) {
         </div>
       )}
       {tab === 'vaccines' && <VaccinesTab dogId={dog.id} dogName={dog.name} tenantId={user?.uid || ''} userEmail={user?.email || ''} vaccines={vaccines} setVaccines={setVaccines} toast={toast} documents={documents} onViewDoc={viewDoc} onReminderSaved={refreshReminders} error={vaccinesError} onRetry={retryVaccines} canEdit={isCurrentOwner(dog, user?.uid || '')} />}
-      {tab === 'worming' && <WormingTab onReminderSaved={refreshReminders} dogId={dog.id} dogName={dog.name} tenantId={user?.uid || ''} userEmail={user?.email || ''} wormings={wormings} setWormings={setWormings} toast={toast} error={wormingError} onRetry={retryWorming} canEdit={isCurrentOwner(dog, user?.uid || '')} />}
+      {tab === 'worming' && <WormingTab onReminderSaved={refreshReminders} reminders={reminders} dogId={dog.id} dogName={dog.name} tenantId={user?.uid || ''} userEmail={user?.email || ''} wormings={wormings} setWormings={setWormings} toast={toast} error={wormingError} onRetry={retryWorming} canEdit={isCurrentOwner(dog, user?.uid || '')} />}
       {tab === 'health' && <HealthTab dogId={dog.id} dogName={dog.name} tenantId={user?.uid || ''} userEmail={user?.email || ''} healthTests={healthTests} setHealthTests={setHealthTests} toast={toast} error={healthTestsError} onRetry={retryHealthTests} canEdit={!historicalSnapshot && isCurrentOwner(dog, user?.uid || '')} />}
       {tab === 'reminders' && <RemindersTab dog={dog} tenantId={user?.uid || ''} onSaved={refreshReminders} reminders={reminders} setReminders={setReminders} toast={toast} error={remindersError} onRetry={retryReminders} canEdit={!historicalSnapshot && isCurrentOwner(dog, user?.uid || '')} />}
       {/* scanCount === null unambiguously means "failed to load" (never
@@ -1335,7 +1337,7 @@ export default function DogDetailPage({ toast }: Props) {
           "Unavailable" copy covers that (round 13); round 17 adds an
           explicit Retry action alongside it. */}
       {tab === 'passport' && (historicalSnapshot
-        ? <div className="card" style={{ padding: 20 }}><h2>Passport at transfer</h2><p>{dog.passportId || 'Not recorded'}</p><p>This history does not open the current owner's live passport.</p></div>
+        ? <HistoricalPassport dog={historicalSnapshot.dog || dog} transferredAt={historicalSnapshot.transferredAt} vaccines={vaccines} healthTests={healthTests} loadPhotos={() => getShowcaseMediaUrls(dog.id)} />
         : <PassportTab dog={dog} qrUrl={qrUrl} publicUrl={publicUrl} scanCount={scanCount} scanCountError={scanCountError} onRetryScanCount={retryScanCount} toast={toast} />)}
       {tab === 'documents' && <DocumentsTab documents={documents} setDocuments={setDocuments} dogName={dog.name} dogId={dog.id} toast={toast} error={documentsError} onRetry={retryDocuments} canEdit={!historicalSnapshot && isCurrentOwner(dog, user?.uid || '')} />}
       {tab === 'timeline' && <TimelineTab key={dog.id + (user?.uid || "")} dog={dog} notes={notes} newNote={newNote} setNewNote={setNewNote} newNoteDate={newNoteDate} setNewNoteDate={setNewNoteDate} onAddNote={handleAddNote} saving={savingNote} vaccines={vaccines} wormings={wormings} healthTests={healthTests} lifeStageEvents={lifeStageEvents} notePhoto={notePhoto} setNotePhoto={setNotePhoto} uploadingNotePhoto={uploadingNotePhoto} toast={toast} notesError={notesError} auditError={auditError} vaccinesError={vaccinesError} wormingError={wormingError} healthTestsError={healthTestsError} onRetry={retryTimeline} dogId={dogId} onNoteChanged={handleNoteChanged} canEdit={isCurrentOwner(dog, user?.uid || '')} />}
@@ -2341,11 +2343,11 @@ function VaccinesTab({ dogId, dogName, tenantId, userEmail, vaccines, setVaccine
 
               return (
                 <div key={v.id} style={{
-                  display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px',
+                  display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 14px', padding: '12px 16px',
                   borderBottom: i < vaccines.length - 1 ? '1px solid var(--border)' : 'none',
                   background: v.uncertain ? '#FBF3E4' : 'transparent',
                 }}>
-                  <div style={{ flex: 1 }}>
+                  <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 500, color: 'var(--dark)' }}>
                       {v.name}
                       {v.uncertain && <span style={{ fontSize: 11, color: 'var(--warning)', marginLeft: 6, fontWeight: 600 }}>⚠ Unclear from scan — please verify</span>}
@@ -2354,6 +2356,7 @@ function VaccinesTab({ dogId, dogName, tenantId, userEmail, vaccines, setVaccine
                       Given: {formatDate(v.dateGiven)}{v.nextDue ? ` · Due: ${formatDate(v.nextDue)}` : ''}{v.vetClinic ? ` · ${v.vetClinic}` : ''}
                     </div>
                   </div>
+                  <div data-testid="record-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
                   {showOverdueBadge ? (
                     <span className={`badge ${v.nextDue && isOverdue(v.nextDue) ? 'badge-red' : 'badge-green'}`}>{v.nextDue && isOverdue(v.nextDue) ? 'Overdue' : 'Current'}</span>
                   ) : v.nextDue ? (
@@ -2370,8 +2373,9 @@ function VaccinesTab({ dogId, dogName, tenantId, userEmail, vaccines, setVaccine
                   )}
                   {canEdit && <>
                     <button onClick={() => startEdit(v)} className="btn btn-ghost btn-sm" style={{ padding: '4px 8px' }}>✎ Edit</button>
-                    <button onClick={() => handleDelete(v.id)} className="btn btn-ghost btn-sm" style={{ color: 'var(--error)', padding: '4px 8px' }}>✕</button>
+                    <button onClick={() => handleDelete(v.id)} className="btn btn-ghost btn-sm" style={{ color: 'var(--error)', padding: '4px 8px' }} aria-label={`Delete ${v.name}`}>✕</button>
                   </>}
+                  </div>
                 </div>
               )
             })
@@ -2384,8 +2388,9 @@ function VaccinesTab({ dogId, dogName, tenantId, userEmail, vaccines, setVaccine
 
 // ── WORMING TAB ───────────────────────────────────────────────
 
-function WormingTab({ onReminderSaved, dogId, dogName, tenantId, userEmail, wormings, setWormings, toast, error, onRetry, canEdit }: {
+function WormingTab({ onReminderSaved, reminders = [], dogId, dogName, tenantId, userEmail, wormings, setWormings, toast, error, onRetry, canEdit }: {
   onReminderSaved: () => Promise<void>;
+  reminders?: Reminder[];
   dogId: string;
   dogName: string;
   tenantId: string;
@@ -2446,6 +2451,39 @@ function WormingTab({ onReminderSaved, dogId, dogName, tenantId, userEmail, worm
       toast('Worming record added ✓')
     } catch {
       toast('Failed to add worming record', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editForm, setEditForm] = useState({ product: '', dateGiven: '', nextDue: '', weightKg: '' })
+  function startEdit(w: WormingRecord) {
+    setReminderRecord(null); setShowForm(false)
+    setEditingId(w.id)
+    setEditForm({ product: w.product || '', dateGiven: w.dateGiven || '', nextDue: w.nextDue || '', weightKg: w.weightKg ? String(w.weightKg) : '' })
+  }
+  async function handleSaveEdit() {
+    if (!editingId || saving) return
+    if (!editForm.product.trim() || !editForm.dateGiven) { toast('Please fill in product and date given', 'error'); return }
+    setSaving(true)
+    try {
+      await updateWormingRecord(dogId, editingId, editForm)
+      await logAudit({
+        tenantId,
+        dogId,
+        dogName,
+        action: 'worming_updated',
+        details: `Worming "${editForm.product.trim()}" edited (given: ${editForm.dateGiven}, next due: ${editForm.nextDue || '—'})`,
+        performedBy: tenantId,
+        performedByEmail: userEmail,
+      })
+      await onReminderSaved()
+      setWormings(await getWormingRecords(dogId))
+      setEditingId(null)
+      toast('Worming record updated ✓')
+    } catch (e) {
+      toast(e instanceof Error && /required|valid|Weight/.test(e.message) && !/Current owner/.test(e.message) ? e.message : 'Failed to update worming record', 'error')
     } finally {
       setSaving(false)
     }
@@ -2524,21 +2562,53 @@ function WormingTab({ onReminderSaved, dogId, dogName, tenantId, userEmail, worm
         </div>
       ) : (
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-          {wormings.map((w, i) => (
-            <div key={w.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderBottom: i < wormings.length - 1 ? '1px solid var(--border)' : 'none' }}>
-              <div style={{ flex: 1 }}>
+          {wormings.map((w, i) => editingId === w.id && canEdit ? (
+            <div key={w.id} data-testid="worming-edit-form" style={{ padding: '12px 16px', borderBottom: i < wormings.length - 1 ? '1px solid var(--border)' : 'none' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
+                <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                  <label className="form-label" htmlFor={`worm-edit-product-${w.id}`}>Product *</label>
+                  <input id={`worm-edit-product-${w.id}`} className="form-input" type="text" value={editForm.product} onChange={e => setEditForm(p => ({ ...p, product: e.target.value }))} disabled={saving} />
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor={`worm-edit-given-${w.id}`}>Date given *</label>
+                  <input id={`worm-edit-given-${w.id}`} className="form-input" type="date" value={editForm.dateGiven} max={new Date().toISOString().split('T')[0]} onChange={e => setEditForm(p => ({ ...p, dateGiven: e.target.value }))} disabled={saving} />
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor={`worm-edit-next-${w.id}`}>Next due (optional)</label>
+                  <input id={`worm-edit-next-${w.id}`} className="form-input" type="date" value={editForm.nextDue} onChange={e => setEditForm(p => ({ ...p, nextDue: e.target.value }))} disabled={saving} />
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor={`worm-edit-weight-${w.id}`}>Weight (kg)</label>
+                  <input id={`worm-edit-weight-${w.id}`} className="form-input" type="number" step="0.1" min="0" value={editForm.weightKg} onChange={e => setEditForm(p => ({ ...p, weightKg: e.target.value }))} disabled={saving} />
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button className="btn btn-primary btn-sm" onClick={handleSaveEdit} disabled={saving}>{saving ? <span className="spinner" /> : 'Save changes'}</button>
+                <button className="btn btn-ghost btn-sm" onClick={() => setEditingId(null)} disabled={saving}>Cancel</button>
+              </div>
+            </div>
+          ) : (
+            <div key={w.id} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 14px', padding: '12px 16px', borderBottom: i < wormings.length - 1 ? '1px solid var(--border)' : 'none' }}>
+              <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                 <div style={{ fontSize: 14, fontWeight: 500, color: 'var(--dark)' }}>{w.product}</div>
                 <div style={{ fontSize: 12, color: 'var(--light)' }}>
                   Given: {formatDate(w.dateGiven)}{w.nextDue ? ` · Next due: ${formatDate(w.nextDue)}` : ''}{w.weightKg ? ` · ${w.weightKg}kg` : ''}
                 </div>
               </div>
+              <div data-testid="record-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
               {w.dateGiven < latestGivenDate ? (
                 <span className="badge badge-gray">Superseded</span>
               ) : w.nextDue ? (
                 <span className={`badge ${isOverdue(w.nextDue) ? 'badge-red' : 'badge-green'}`}>{isOverdue(w.nextDue) ? 'Overdue' : 'Current'}</span>
               ) : null}
-              {canEdit && <button className="btn btn-secondary btn-sm" onClick={() => { setReminderRecord(w); setReminderDate(w.nextDue || '') }}>Add reminder</button>}
-              {canEdit && <button onClick={() => handleDelete(w.id)} className="btn btn-ghost btn-sm" style={{ color: 'var(--error)', padding: '4px 8px' }}>✕</button>}
+              {canEdit && <button className="btn btn-secondary btn-sm" onClick={() => startEdit(w)} disabled={saving} aria-label={`Edit ${w.product}`}>Edit</button>}
+              {(() => {
+                const active = activeWormingReminder(reminders, dogId, w.id)
+                if (active) return <span className="badge badge-green" data-testid="worming-reminder-set" title="Reminder set. Change the date with Edit" aria-label={`Reminder set for ${formatDate(active.dueDate)}`}>🔔 {formatDate(active.dueDate)}</span>
+                return canEdit && <button className="btn btn-secondary btn-sm" onClick={() => { setEditingId(null); setReminderRecord(w); setReminderDate(w.nextDue || '') }}>Add reminder</button>
+              })()}
+              {canEdit && <button onClick={() => handleDelete(w.id)} className="btn btn-ghost btn-sm" style={{ color: 'var(--error)', padding: '4px 8px' }} aria-label={`Delete ${w.product}`}>✕</button>}
+              </div>
             </div>
           ))}
         </div>
@@ -2783,13 +2853,13 @@ function HealthTab({ dogId, dogName, tenantId, userEmail, healthTests, setHealth
             }
 
             return (
-            <div key={h.id} style={{ padding: '12px 16px', borderBottom: i < healthTests.length - 1 ? '1px solid var(--border)' : 'none', display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div style={{ flex: 1 }}>
+            <div key={h.id} style={{ padding: '12px 16px', borderBottom: i < healthTests.length - 1 ? '1px solid var(--border)' : 'none', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px' }}>
+              <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                 <div style={{ fontSize: 14, fontWeight: 500, color: 'var(--dark)' }}>{h.testType.toUpperCase()} — {formatHealthResult(h.result)}</div>
                 <div style={{ fontSize: 12, color: 'var(--light)' }}>Tested: {formatDate(h.dateTested)}{h.lab ? ` · ${h.lab}` : ''}</div>
                 {h.certNumber && <div style={{ fontSize: 12, color: 'var(--light)' }}>Cert: {h.certNumber}</div>}
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+              <div data-testid="record-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
                 <span className="badge badge-green">Verified</span>
                 {((h as any).documentPath || (h as any).documentUrl) && (
                   <button
