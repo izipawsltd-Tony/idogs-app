@@ -1,5 +1,7 @@
+import { sendResend, mailAllowed } from './_lib/resend-policy.js'
 import { FieldValue } from 'firebase-admin/firestore'
 import { verifyBreeder, cleanEmail, cleanText } from './_lib/breeder-finance-auth.js'
+import { denyOutboundDelivery } from './_lib/outbound-delivery-policy.js'
 
 function esc(value) {
   return String(value ?? '')
@@ -134,7 +136,11 @@ export default async function handler(req, res) {
     const toEmail = cleanEmail(raw.toEmail) || cleanEmail(doc.buyer?.email)
     if (!toEmail) return res.status(400).json({ error: 'Buyer email is required' })
 
-    const response = await fetch('https://api.resend.com/emails', {
+    if (denyOutboundDelivery(res)) return
+
+    // Keep the existing tenant-authorized alternate recipient workflow.
+    if (!mailAllowed('finance', toEmail)) return res.status(503).json({ error: 'Email unavailable' })
+    const response = await sendResend('finance', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
@@ -154,6 +160,7 @@ export default async function handler(req, res) {
     }
 
     const sent = await response.json().catch(() => ({}))
+    if (!sent?.id || sent.error) return res.status(502).json({ error: 'Email not acknowledged' })
     await ref.set({
       emailedAt: FieldValue.serverTimestamp(),
       emailedTo: toEmail,

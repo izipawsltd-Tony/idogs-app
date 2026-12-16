@@ -64,9 +64,9 @@ const { check, skip, summary } = makeChecker()
   check('api/showcase-media.js resolves the puppy via resolveVisiblePuppyByRef() (covers hide + tenant/litter-chain drift, including the legacy-litterId fallback) on every request', /resolveVisiblePuppyByRef\(db, showcase, litterId, puppyRef, litterPuppyIds\)/.test(mediaSrc))
   check('api/showcase-media.js builds litterPuppyIds from the ALREADY-fetched litterSnap — no extra Firestore read for the legacy-litterId fallback', /const litterPuppyIds = new Set\(litterSnap\.data\(\)\.puppyIds \|\| \[\]\)/.test(mediaSrc))
   check('api/showcase-media.js re-checks the requested mediaId is in the puppy\'s CURRENT publishedPhotoIds/publishedVideoIds (covers unpublish) on every request', /publishedIds\.includes\(mediaId\)/.test(mediaSrc))
-  check('api/showcase-media.js verifies the Storage object still exists before minting anything', /signMediaItems\(bucket, \[mediaItem\], SHORT_LIVED_REDIRECT_TTL_MS\)/.test(mediaSrc))
+  check('api/showcase-media.js streams through the same-origin delivery helper, only after the whole chain passed', /createShowcaseMediaDelivery\(bucket\)/.test(mediaSrc) && mediaSrc.indexOf('publishedIds.includes(mediaId)') < mediaSrc.indexOf('getStorage().bucket('))
 
-  check('api/showcase-media.js mints a SHORT-lived redirect target, never the 15-minute breeder-authenticated TTL', /SHORT_LIVED_REDIRECT_TTL_MS/.test(mediaSrc) && !/SIGNED_MEDIA_URL_TTL_MS/.test(mediaSrc))
+  check('api/showcase-media.js mints no signed URL of any TTL', !/getSignedUrl|signMediaItems|SHORT_LIVED_REDIRECT_TTL_MS|SIGNED_MEDIA_URL_TTL_MS/.test(mediaSrc))
   check('SHORT_LIVED_REDIRECT_TTL_MS is dramatically shorter than the breeder-authenticated SIGNED_MEDIA_URL_TTL_MS', (() => {
     const shortMatch = /SHORT_LIVED_REDIRECT_TTL_MS = (\d+) \* (\d+)/.exec(accessSrc)
     const longMatch = /SIGNED_MEDIA_URL_TTL_MS = (\d+) \* (\d+) \* (\d+)/.exec(accessSrc)
@@ -75,8 +75,8 @@ const { check, skip, summary } = makeChecker()
     const longMs = Number(longMatch[1]) * Number(longMatch[2]) * Number(longMatch[3])
     return shortMs > 0 && shortMs < longMs
   })())
-  check('api/showcase-media.js redirects (302), never proxies bytes through the function itself', /res\.redirect\(302, signed\.url\)/.test(mediaSrc))
-  check('api/showcase-media.js marks its redirect response non-cacheable', /Cache-Control.*no-store/.test(mediaSrc))
+  check('api/showcase-media.js never redirects', !/res\.redirect|Location/.test(mediaSrc))
+  check('api/showcase-media.js marks every response non-cacheable', /Cache-Control', 'private, no-store'/.test(mediaSrc))
   check('A wrong/missing token/puppyRef/mediaId/kind returns the SAME generic 404 shape as every other denial', (mediaSrc.match(/status\(404\)\.json\(\{ error: 'Not found' \}\)/g) || []).length >= 5)
 
   check('api/showcase-public.js no longer imports getStorage or mints any Storage URL itself', !/firebase-admin\/storage/.test(publicSrc) && !/getSignedUrl/.test(publicSrc))
@@ -208,17 +208,18 @@ if (process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HO
   {
     await resetMediaRateLimit('t1-media-ip')
     const { query } = await setupLivePublishedShowcase('t1')
-    const res = mockRes()
+    const { Writable } = await import('node:stream')
+    const chunks = []
+    const res = new Writable({ write(chunk, _enc, cb) { chunks.push(chunk); cb() } })
+    res.headers = {}
+    res.status = c => { res.statusCode = c; return res }
+    res.json = p => { res.body = p; res.end(); return res }
+    res.setHeader = (k, v) => { res.headers[k] = v; return res }
+    const finished = new Promise(resolve => res.once('finish', resolve))
     await showcaseMediaHandler(mockGetReq(query, 't1-media-ip'), res)
-    check('1', 'A genuinely live, published media reference resolves (302)', res.statusCode === 302, JSON.stringify(res.body))
-    check('1', 'The redirect Location is a real Storage URL, never api/showcase-media.js\'s own domain again', typeof res.headers.Location === 'string' && res.headers.Location.length > 0)
-
-    // Prove the redirect target is genuinely fetchable, not just a
-    // well-formed string — the whole point of this endpoint is that it
-    // still produces a REAL, working asset, just via a re-validated,
-    // short-lived path instead of a long-lived one embedded in the JSON.
-    const fetched = await fetch(res.headers.Location)
-    check('1', 'The redirect target is a genuinely fetchable Storage object (200)', fetched.ok, `status=${fetched.status}`)
+    await finished
+    check('1', 'A genuinely live, published media reference streams its bytes (200)', res.statusCode === 200, JSON.stringify(res.body))
+    check('1', 'No redirect and no Storage URL is returned', res.headers.Location === undefined && Buffer.concat(chunks).toString().startsWith('fake-photo-bytes-'))
   }
 
   // ── Test 2 (disable): the NEXT request after disabling is denied,

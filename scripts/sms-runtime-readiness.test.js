@@ -9,6 +9,7 @@ const call=async(method='GET',authorized=true)=>{
 }
 beforeEach(()=>{
  vi.stubEnv('CRON_SECRET','synthetic-cron');vi.stubEnv('FIREBASE_PROJECT_ID','idogs-app')
+ vi.stubEnv('VERCEL_ENV','production');vi.stubEnv('APP_URL','https://idogs.com.au')
  vi.stubEnv('VERCEL_GIT_COMMIT_SHA','a'.repeat(40));vi.stubEnv('SMS_SENDING_ENABLED','true')
  vi.stubEnv('SMS_PROVIDER','clicksend');vi.stubEnv('SMS_SENDER_ID','iDogs');vi.stubEnv('SMS_PROVIDER_ACCOUNT_VERIFIED','true')
  vi.stubEnv('CLICKSEND_USERNAME','synthetic');vi.stubEnv('CLICKSEND_API_KEY','synthetic-secret')

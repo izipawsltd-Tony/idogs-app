@@ -1,3 +1,5 @@
+import { acceptedReminder, deliverScheduledEmail } from './_lib/reminder-email.js'
+import { mailAllowed, sendResend } from './_lib/resend-policy.js'
 // api/send-reminders.js — Daily cron: check due dates and send reminders
 // Called by GitHub Actions cron job daily at 8am AEST
 
@@ -8,6 +10,7 @@ import { requireAppUrl, logConfigError } from './_lib/require-config.js'
 import { checkCronAuth } from './_lib/cron-auth.js'
 import { sendSmsWithQuota } from './_lib/sms-addon.js'
 import { smsSendGate } from './_lib/sms-sender-readiness.js'
+import { denyOutboundDelivery } from './_lib/outbound-delivery-policy.js'
 import { deliverManualReminder } from './_lib/manual-reminder-delivery.js'
 
 if (!getApps().length) {
@@ -169,6 +172,11 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'APP_URL not configured' })
   }
 
+  // Every path below leads to Resend (directly, or via /api/send-email) or
+  // ClickSend. Outside a confirmed Production context the run stops here,
+  // before any Firestore read or delivery attempt. The schedule is unchanged.
+  if (denyOutboundDelivery(res)) return
+
   try {
     const today = new Date()
     let smsSent = 0
@@ -192,14 +200,14 @@ export default async function handler(req, res) {
       // Manual care emails are explicitly opt-in. Query by tenant only and
       // re-check reminder, profile and current dog owner inside each claim.
       // No SMS and no native push are added by this path.
-      if (emailEnabled && user.manualReminderEmails === true && process.env.RESEND_API_KEY) {
+      if (emailEnabled && user.manualReminderEmails === true && process.env.RESEND_API_KEY && mailAllowed('manual', user.email)) {
         const manual = await db.collection('reminders').where('tenantId', '==', tenantId).get()
         for (const item of manual.docs.filter(d => d.data().source === 'manual')) {
           try {
             const result = await deliverManualReminder({
               db, reminderId: item.id, tenantId, now: new Date(), projectId: process.env.FIREBASE_PROJECT_ID, appUrl,
               sendEmail: async (payload, key) => {
-                const response = await fetch('https://api.resend.com/emails', {
+                const response = await sendResend('manual', {
                   method: 'POST',
                   headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': `manual-reminder/${key}` },
                   body: JSON.stringify(payload),
@@ -226,7 +234,7 @@ export default async function handler(req, res) {
           const milestone = getTodaysDogMilestone(dog.dateOfBirth, dogCreatedAt)
           if (milestone) {
             try {
-              await fetch(`${appUrl}/api/send-email`, {
+              if (await acceptedReminder(`${appUrl}/api/send-email`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'x-cron-secret': process.env.CRON_SECRET },
                 body: JSON.stringify({
@@ -235,8 +243,7 @@ export default async function handler(req, res) {
                   subject: `${milestone.kind === 'birthday' ? '🎂' : '🏠'} ${dog.name}'s ${milestone.label}`,
                   message: `<p>Hi ${user.firstName || 'there'},</p><p><strong>${dog.name}</strong> ${milestone.kind === 'birthday' ? `is celebrating their ${milestone.label} today!` : `joined iDogs ${milestone.label} ago today!`} 🎉</p><p><a href="https://idogs.com.au/app/dogs/${dog.id}">View ${dog.name}'s story →</a></p><p style="color:#9A9891;font-size:12px">iDogs · idogs.com.au · <a href="https://idogs.com.au/app/settings">Manage reminders</a></p>`,
                 }),
-              })
-              emailSent++
+              }, [tenantId, dog.id, milestone.kind, today.toISOString().slice(0, 10)])) emailSent++
             } catch (e) {
               console.error('Milestone email error:', e)
             }
@@ -361,13 +368,13 @@ export default async function handler(req, res) {
 
             // Only send email/SMS once (or per frequency pref) —
             // but always upsert the Firestore record above regardless
-            if (!blockedByFrequencyPref) {
-              const msg = `🐾 iDogs Reminder: ${dog.name}'s ${vaccine.name} is ${dueLabelShort} (${formatDate(vaccine.nextDue)}). Book your vet now.`
-
-              // Send email reminder
-              if (emailEnabled && user.email) {
-                try {
-                  await fetch(`${appUrl}/api/send-email`, {
+            if (!blockedByFrequencyPref && emailEnabled && user.email) {
+              try {
+                const accepted = await deliverScheduledEmail({
+                  db, now: today, frequency: reminderFrequency, enabled: emailEnabled,
+                  event: [tenantId, dog.id, 'vaccine', vDoc.id, vaccine.nextDue],
+                  url: `${appUrl}/api/send-email`,
+                  options: {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'x-cron-secret': process.env.CRON_SECRET },
                     body: JSON.stringify({
@@ -378,24 +385,11 @@ export default async function handler(req, res) {
                         : `🐾 Reminder: ${dog.name}'s ${vaccine.name} due ${dueLabelShort}`,
                       message: `<p>Hi ${user.firstName || 'there'},</p><p><strong>${dog.name}'s ${vaccine.name}</strong> ${isOverdue ? `was due on <strong>${formatDate(vaccine.nextDue)}</strong> and is now overdue.` : `is due on <strong>${formatDate(vaccine.nextDue)}</strong>.`}</p><p>Book your vet appointment ${isOverdue ? 'as soon as possible' : 'soon'} to keep ${dog.name} protected.</p><p><a href="https://idogs.com.au/app/dogs/${dog.id}">View ${dog.name}'s records →</a></p><p style="color:#9A9891;font-size:12px">iDogs · idogs.com.au · <a href="https://idogs.com.au/app/settings">Manage reminders</a></p>`,
                     }),
-                  })
-                  emailSent++
-                } catch (e) {
-                  console.error('Email reminder error:', e)
-                }
-              }
-
-              // SMS is independently gated by server-owned entitlement/quota.
-              // A blocked/failed SMS never blocks the email/in-app reminder path.
-              // SMS handled separately from email frequency below.
-
-              // Record when this reminder fired
-              try {
-                await db.collection('vaccineRecords').doc(vDoc.id).update({
-                  lastReminderSentAt: today.toISOString(),
+                  },
                 })
-              } catch (e) {
-                console.error('Failed to record lastReminderSentAt:', e)
+                if (accepted) emailSent++
+              } catch {
+                console.error('Could not confirm vaccine email reminder')
               }
             }
             // Each vaccine SMS is protected by an immutable Firestore delivery key.
@@ -440,7 +434,7 @@ export default async function handler(req, res) {
           .where('dogId', '==', dog.id)
           .get()
         const wormingRecords = wormingSnap.docs
-          .map(d => ({ id: d.id, ...d.data() }))
+          .map(d => ({ id: d.id, ...d.data(), emailRecordId: d.id }))
           .filter(w => w.dateGiven)
           .sort((a, b) => String(b.dateGiven).localeCompare(String(a.dateGiven)))
 
@@ -503,10 +497,13 @@ export default async function handler(req, res) {
               (today - new Date(activeWorming.lastReminderSentAt)) < 1000 * 60 * 60 * 20
             const blockedByFrequencyPref = reminderFrequency === 'once' ? hasSentBefore : sentWithinLast20h
 
-            if (!blockedByFrequencyPref) {
-              if (emailEnabled && user.email) {
-                try {
-                  await fetch(`${appUrl}/api/send-email`, {
+            if (!blockedByFrequencyPref && emailEnabled && user.email) {
+              try {
+                const accepted = await deliverScheduledEmail({
+                  db, now: today, frequency: reminderFrequency, enabled: emailEnabled,
+                  event: [tenantId, dog.id, 'worming', activeWorming.emailRecordId, activeWorming.nextDue],
+                  url: `${appUrl}/api/send-email`,
+                  options: {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'x-cron-secret': process.env.CRON_SECRET },
                     body: JSON.stringify({
@@ -515,21 +512,11 @@ export default async function handler(req, res) {
                       subject: `Reminder: ${dog.name} worming is ${dueLabelShort}`,
                       message: `<p>Hi ${user.firstName || 'there'},</p><p><strong>${dog.name}'s worming</strong> is due on <strong>${formatDate(activeWorming.nextDue)}</strong>.</p><p>Please check the recorded treatment schedule in iDogs.</p>`,
                     }),
-                  })
-                  emailSent++
-                } catch {
-                  console.error('Worming email error')
-                }
-              }
-
-              // SMS handled separately from email frequency below.
-
-              try {
-                await db.collection('wormingRecords').doc(activeWorming.id).update({
-                  lastReminderSentAt: today.toISOString(),
+                  },
                 })
+                if (accepted) emailSent++
               } catch {
-                console.error('Failed to record worming reminder sent')
+                console.error('Could not confirm worming email reminder')
               }
             }
             // Each worming SMS is protected by an immutable Firestore delivery key.
@@ -818,7 +805,7 @@ export default async function handler(req, res) {
 
                 if (emailEnabled && user.email) {
                   try {
-                    await fetch(`${appUrl}/api/send-email`, {
+                    if (await acceptedReminder(`${appUrl}/api/send-email`, {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json', 'x-cron-secret': process.env.CRON_SECRET },
                       body: JSON.stringify({
@@ -827,8 +814,7 @@ export default async function handler(req, res) {
                         subject: `🌸 ${dog.name}'s Heat ${heatNum} expected ${dueLabel}`,
                         message: `<p>Hi ${user.firstName || 'there'},</p><p><strong>${dog.name}'s Heat ${heatNum}</strong> is expected ${dueLabel} (${formatDate(heatDate.toISOString().split('T')[0])}).</p><p>${complianceNote}</p><p><a href="https://idogs.com.au/app/dogs/${dog.id}">View ${dog.name}'s breeding record →</a></p><p style="color:#9A9891;font-size:12px">iDogs · idogs.com.au · <a href="https://idogs.com.au/app/settings">Manage reminders</a></p>`,
                       }),
-                    })
-                    emailSent++
+                    }, [tenantId, dog.id, 'heat', heatNum, heatDate.toISOString().slice(0, 10), today.toISOString().slice(0, 10)])) emailSent++
                   } catch (e) {
                     console.error('Heat email error:', e)
                   }

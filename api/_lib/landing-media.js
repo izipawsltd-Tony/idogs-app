@@ -68,10 +68,14 @@ export function maxBytesForLandingKind(kind) {
 // in depth, not the only thing preventing collision.
 export const NO_OVERWRITE_HEADER = { 'x-goog-if-generation-match': '0' }
 
+// LEGACY ONLY (IGV1-PUBLIC-MEDIA-LOCAL-01): new publishes are private and
+// served via api/published-landing-media.js (see public-media-delivery.js);
+// this builder is retained solely so already-published public records and
+// their stored URLs keep their shape. Do not use it for new publishes.
+//
 // Stable, public, permanently-cacheable URL for an object that has been
 // made public via file.makePublic() -- the same URL shape api/upload.js
-// already uses for dog profile photos (the one other genuinely-public,
-// non-revocable media path in this codebase). Deliberately NOT a signed
+// used for dog profile photos. Deliberately NOT a signed
 // URL: published landing media is meant to be public, long-lived, and
 // CDN/browser-cacheable -- a signed URL would expire and force the public
 // marketing page to re-fetch a fresh one on a timer for no security

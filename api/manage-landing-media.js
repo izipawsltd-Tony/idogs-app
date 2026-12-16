@@ -8,7 +8,9 @@
 // publish: promotes the slot's current DRAFT to PUBLISHED. This is the
 //   ONLY action that makes a change public — see landingMediaPublished
 //   below. The draft's private object is copied to a FRESH published
-//   path and made public; the OLD published object (if any) is deleted
+//   path and stays PRIVATE (served only through api/published-landing-
+//   media.js, which re-checks this published record on every request); the
+//   OLD published object (if any) is deleted
 //   only AFTER the new one is confirmed live in Firestore, so a failed
 //   publish never touches the currently-live public media ("Failed
 //   upload/replace must preserve current published media").
@@ -37,10 +39,13 @@ import { requireStorageBucket, logConfigError } from './_lib/require-config.js'
 import { logSanitizedError } from './_lib/http-helpers.js'
 import { requireSuperAdmin } from './_lib/admin-access.js'
 import {
-  isValidSlotId, extensionForLandingUpload, publicStorageUrl,
+  isValidSlotId, extensionForLandingUpload,
   LANDING_MEDIA_PUBLISHED_COLLECTION, LANDING_MEDIA_DRAFTS_COLLECTION,
 } from './_lib/landing-media.js'
-import { randomUUID } from 'crypto'
+import {
+  PRIVATE_DELIVERY, LANDING_PUBLISHED_MEDIA_KIND, OBJECT_CACHE_CONTROL,
+  landingPublishedPath, landingPublishedRoute,
+} from './_lib/public-media-delivery.js'
 
 if (!getApps().length) {
   initializeApp({
@@ -80,24 +85,49 @@ async function publish(db, bucket, bucketName, admin, slotId) {
     return { status: 400, body: { error: 'The draft file could not be found — please re-upload before publishing', reason: 'DRAFT_OBJECT_MISSING' } }
   }
 
-  const extension = extensionForLandingUpload(draft.kind, draft.contentType) || 'bin'
-  const publishedPath = `landing-media/${slotId}/published/${randomUUID()}.${extension}`
+  // Fail closed: the extension comes only from the draft's server-sniffed
+  // kind/contentType — an unrecognised pair never publishes as '.bin'.
+  const extension = extensionForLandingUpload(draft.kind, draft.contentType)
+  if (!extension) {
+    return { status: 400, body: { error: 'The draft file type is not publishable — please re-upload', reason: 'UNSUPPORTED_DRAFT_TYPE' } }
+  }
+  const publishedPath = landingPublishedPath(slotId, extension)
   const publishedFile = bucket.file(publishedPath)
 
-  // Copy first, make public second — if EITHER step throws, nothing
-  // below (Firestore write, old-object cleanup) ever runs, so the
-  // currently-live published media is completely untouched on failure.
-  await draftFile.copy(publishedFile)
-  await publishedFile.makePublic()
+  // Copy first, pin metadata second — the copy is created PRIVATE (no
+  // makePublic, no public URL; delivery is via api/published-landing-
+  // media.js). If EITHER step throws, nothing below (Firestore write,
+  // old-object cleanup) ever runs, so the currently-live published media
+  // is completely untouched on failure; the half-made private copy is
+  // removed best-effort.
+  let generation
+  try {
+    await draftFile.copy(publishedFile, { predefinedAcl: 'private' })
+    await publishedFile.setMetadata({
+      contentType: draft.contentType,
+      cacheControl: OBJECT_CACHE_CONTROL,
+      metadata: { idogsMedia: LANDING_PUBLISHED_MEDIA_KIND, slotId },
+    })
+    const [meta] = await publishedFile.getMetadata()
+    generation = String(meta?.generation ?? '')
+    if (!/^\d{1,24}$/.test(generation)) throw new Error('GENERATION_UNAVAILABLE')
+  } catch (err) {
+    await deleteObjectQuietly(bucket, publishedPath)
+    throw err
+  }
 
-  const publishedUrl = publicStorageUrl(bucketName, publishedPath)
   const previousPublishedSnap = await publishedRef.get()
   const previousPublishedPath = previousPublishedSnap.exists ? previousPublishedSnap.data()?.path : null
 
   const published = {
     slotId,
     kind: draft.kind,
-    url: publishedUrl,
+    // Same-origin route, NOT a signed/bearer link: every request is
+    // re-checked against this document (see api/published-landing-media.js).
+    // Kept so the existing admin preview and public reader work unchanged.
+    url: landingPublishedRoute(slotId, generation),
+    delivery: PRIVATE_DELIVERY,
+    generation,
     path: publishedPath,
     contentType: draft.contentType,
     filename: draft.filename || '',

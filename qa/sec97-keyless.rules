@@ -1,0 +1,31 @@
+rules_version = '2';
+// Only for the isolated QA project. This file is not the application ruleset.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function session(uid) {
+      let s = get(/databases/$(database)/documents/_sec97Sessions/$(uid)).data;
+      return s.active == true && s.revokedThrough is int
+        && request.auth.token.sec97Run is string
+        && request.auth.token.sec97Run == s.sec97Run
+        && request.auth.token.auth_time > s.revokedThrough
+        && request.auth.token.auth_time == s.authTime
+        && request.time < s.expiresAt
+        && s.expiresAt <= timestamp.value(s.authTime * 1000) + duration.value(15, 'm');
+    }
+    function allowed() {
+      return database == '(default)' && request.auth != null
+        && request.auth.uid in ['sec97-owner','sec97-breeder']
+        && request.auth.token.sec97qa == true && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.query.limit <= 4 && session(request.auth.uid)
+        && resource.data.sec97Run == request.auth.token.sec97Run;
+    }
+    match /ownershipHistorySnapshots/{id} {
+      allow list: if allowed() && resource.data.fromOwnerId == request.auth.uid;
+    }
+    match /auditLogs/{id} {
+      allow list: if allowed() && resource.data.tenantId == request.auth.uid;
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

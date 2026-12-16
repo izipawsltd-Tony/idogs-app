@@ -170,15 +170,15 @@ const read = p => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
 const strip = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 await test('note upload branch: no makePublic/public URL/fileUrl; sets no-store', () => {
   const src = strip(read('api/upload.js'))
-  const profileAt = src.indexOf('/profile.${ext}')
+  const profileAt = src.indexOf('await createPrivateProfilePhoto(')
   const noteAt = src.indexOf("if (uploadType === 'note') {")
   assert.ok(noteAt > 0 && profileAt > noteAt)
   const note = src.slice(noteAt, profileAt)
   assert.ok(note.includes('createPrivateNotePhoto'))
   for (const bad of ['makePublic', 'storage.googleapis.com', 'fileUrl', 'download']) assert.ok(!note.includes(bad), bad)
   assert.ok(src.includes('NOTE_PHOTO_CACHE_CONTROL'))
-  // profile path unchanged (public Dog Profile photo preserved)
-  assert.ok(src.slice(profileAt).includes('makePublic'))
+  // Private profile writes remain independent of the Timeline.
+  assert.ok(!src.includes('.makePublic(') && src.slice(profileAt).includes('profilePhotoVersion'))
 })
 await test('helper + signing route: no public grant, no logging of urls/paths, no-store header, POST+auth only', () => {
   const helper = strip(read('api/_lib/timeline-note-photo.js')), route = strip(read('api/get-note-photo-url.js'))

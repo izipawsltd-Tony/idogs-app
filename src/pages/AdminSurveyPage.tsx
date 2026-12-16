@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../hooks/useAuth'
-import { collection, getDocs, query, orderBy, updateDoc, doc } from 'firebase/firestore'
-import { db } from '../lib/firebase'
+import type { User } from 'firebase/auth'
+import { sendSurveyPromo } from '../lib/email'
 import type { ToastMessage } from '../types'
 
 interface Props {
@@ -23,25 +23,15 @@ interface SurveyResponse {
   wtp: string
   softwareBefore: string
   softwareWhich: string
-  source: string
   status: 'pending' | 'approved' | 'code_sent'
-  promoCode: string | null
-  createdAt: any
 }
 
-const PROMO_CODE = 'EARLYBREEDER3M'
 const ADMIN_EMAIL = 'trunghieungo@gmail.com'
 
 export default function AdminSurveyPage({ toast }: Props) {
   const { user } = useAuth()
-  const [responses, setResponses] = useState<SurveyResponse[]>([])
-  const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'code_sent'>('all')
-  const [expanded, setExpanded] = useState<string | null>(null)
-  const [sending, setSending] = useState<string | null>(null)
-
   // Admin only
-  if (user?.email !== ADMIN_EMAIL) {
+  if (!user?.emailVerified || user.email?.toLowerCase() !== ADMIN_EMAIL) {
     return (
       <div style={{ padding: 40, textAlign: 'center' }}>
         <div style={{ fontSize: 48, marginBottom: 16 }}>🔒</div>
@@ -50,76 +40,55 @@ export default function AdminSurveyPage({ toast }: Props) {
     )
   }
 
-  useEffect(() => {
-    loadResponses()
-  }, [])
+  return <SurveyList key={user.uid} user={user} toast={toast} />
+}
 
-  async function loadResponses() {
-    setLoading(true)
-    try {
-      const q = query(collection(db, 'surveyResponses'), orderBy('createdAt', 'desc'))
-      const snap = await getDocs(q)
-      setResponses(snap.docs.map(d => ({ ...d.data(), id: d.id } as SurveyResponse)))
-    } catch {
-      toast('Failed to load responses', 'error')
-    } finally {
-      setLoading(false)
+function SurveyList({ user, toast }: Props & { user: User }) {
+  const [cursor, setCursor] = useState<string | null>(null)
+  const [next, setNext] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [responses, setResponses] = useState<SurveyResponse[]>([])
+  const [loading, setLoading] = useState(true)
+  const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'code_sent'>('all')
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [sending, setSending] = useState<string | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    async function load() {
+      setLoading(true)
+      setFailed(false)
+      try {
+        const token = await user.getIdToken()
+        const response = await fetch('/api/survey' + (cursor ? '?after=' + encodeURIComponent(cursor) : ''), {
+          signal, cache: 'no-store', headers: { Authorization: 'Bearer ' + token },
+        })
+        if (!response.ok) throw new Error()
+        const data = await response.json()
+        if (!Array.isArray(data.rows)) throw new Error()
+        if (!signal.aborted) {
+          setResponses(prev => cursor ? [...prev, ...data.rows] : data.rows)
+          setNext(data.next)
+        }
+      } catch {
+        if (!signal.aborted) {
+          setResponses([])
+          setFailed(true)
+        }
+      } finally {
+        if (!signal.aborted) setLoading(false)
+      }
     }
-  }
+    void load()
+    return () => controller.abort()
+  }, [cursor, user])
 
   async function sendPromoCode(response: SurveyResponse) {
     setSending(response.id)
     try {
-      // Send email with promo code
-      await fetch('/api/send-email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: response.email,
-          subject: '🎁 Your 3-month free promo code for iDogs',
-          html: `
-            <div style="font-family:sans-serif;max-width:560px;margin:0 auto">
-              <div style="background:#2E7D4E;padding:24px;border-radius:12px 12px 0 0;text-align:center">
-                <span style="font-size:32px">🐾</span>
-                <h1 style="color:#fff;font-size:22px;margin:8px 0 0">Your promo code is here!</h1>
-              </div>
-              <div style="background:#fff;padding:28px;border:1px solid #E2DFD8;border-top:none;border-radius:0 0 12px 12px">
-                <p style="color:#5C5A54;font-size:15px;line-height:1.6">Hi ${response.name},</p>
-                <p style="color:#5C5A54;font-size:15px;line-height:1.6">
-                  Thank you so much for your valuable feedback. Here is your <strong>3-month free promo code</strong>:
-                </p>
-                <div style="background:#F3F8F4;border:2px dashed #2E7D4E;border-radius:12px;padding:20px;text-align:center;margin:20px 0">
-                  <div style="font-size:28px;font-weight:700;color:#2E7D4E;letter-spacing:0.1em">${PROMO_CODE}</div>
-                  <div style="font-size:13px;color:#5C5A54;margin-top:6px">3 months free on any paid plan · Expires Dec 31, 2026</div>
-                </div>
-                <p style="color:#5C5A54;font-size:14px;line-height:1.6">
-                  <strong>How to use:</strong><br/>
-                  1. <a href="https://idogs.com.au/signup" style="color:#2E7D4E">Create your free account</a> (or log in)<br/>
-                  2. Go to Billing → choose a plan<br/>
-                  3. Enter code <strong>${PROMO_CODE}</strong> at checkout
-                </p>
-                <p style="color:#5C5A54;font-size:14px;line-height:1.6">
-                  I would also love to have a 20-minute call to learn more about your breeding workflow. 
-                  Would you be open to that? Simply reply to this email and we will find a time.
-                </p>
-                <p style="color:#9A9891;font-size:13px;margin-top:24px">
-                  Tony Ngo<br/>
-                  Founder, iDogs · iziPaws Pty Ltd<br/>
-                  info@izipaws.com.au
-                </p>
-              </div>
-            </div>
-          `,
-        }),
-      })
-
-      // Update Firestore status
-      await updateDoc(doc(db, 'surveyResponses', response.id), {
-        status: 'code_sent',
-        promoCode: PROMO_CODE,
-      })
-
-      setResponses(prev => prev.map(r => r.id === response.id ? { ...r, status: 'code_sent', promoCode: PROMO_CODE } : r))
+      const { promoCode } = await sendSurveyPromo(response.id)
+      setResponses(prev => prev.map(r => r.id === response.id ? { ...r, status: 'code_sent', promoCode } : r))
       toast(`Promo code sent to ${response.email} ✓`, 'success')
     } catch {
       toast('Failed to send promo code', 'error')
@@ -138,6 +107,7 @@ export default function AdminSurveyPage({ toast }: Props) {
     ankc: responses.filter(r => r.ankc === 'Yes').length,
   }
 
+  if (failed) return <div role="alert">Failed to load responses. Reload to try again.</div>
   if (loading) return <div style={{ padding: 40, display: 'flex', justifyContent: 'center' }}><div className="spinner" /></div>
 
   return (
@@ -149,6 +119,8 @@ export default function AdminSurveyPage({ toast }: Props) {
         <p style={{ fontSize: 14, color: 'var(--light)' }}>Market validation data from breeder feedback survey.</p>
       </div>
 
+      {next && <button className="btn btn-secondary" onClick={() => setCursor(next)}>Load more responses</button>}
+      {next && <p>Totals include loaded responses only.</p>}
       {/* Stats */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 12, marginBottom: 24 }}>
         {[

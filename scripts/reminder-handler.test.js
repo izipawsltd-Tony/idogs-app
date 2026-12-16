@@ -19,8 +19,9 @@ import handler from '../api/send-reminders.js'
 
 beforeEach(() => {
   vi.stubEnv('CRON_SECRET', 'synthetic-cron-secret')
-  vi.stubEnv('APP_URL', 'https://idogs-app-staging.vercel.app')
-  vi.stubEnv('FIREBASE_PROJECT_ID', 'idogs-app-staging')
+  vi.stubEnv('VERCEL_ENV', 'production')
+  vi.stubEnv('APP_URL', 'https://idogs.com.au')
+  vi.stubEnv('FIREBASE_PROJECT_ID', 'idogs-app')
   vi.stubEnv('RESEND_API_KEY', 'synthetic-not-a-key')
   state.records.clear(); state.io.mockClear()
   state.records.set('users/owner', { email: 'synthetic@example.invalid', manualReminderEmails: true })
@@ -44,7 +45,7 @@ it('runs the scheduler through a mocked provider, forwards an idempotency key, t
   const [url, options] = fetch.mock.calls[0]
   expect(url).toBe('https://api.resend.com/emails')
   expect(options.headers['Idempotency-Key']).toMatch(/^manual-reminder\/[a-f0-9]{64}$/)
-  expect(JSON.parse(options.body).html).toContain('https://idogs-app-staging.vercel.app/app/reminders')
+  expect(JSON.parse(options.body).html).toContain('https://idogs.com.au/app/reminders')
   expect((await call()).body.emailSent).toBe(0)
   expect(fetch).toHaveBeenCalledTimes(1)
 })

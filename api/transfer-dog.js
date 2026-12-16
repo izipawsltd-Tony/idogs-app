@@ -1,10 +1,11 @@
+import { isolated, unavailable } from './_lib/sec97-keyless.js'
 // api/transfer-dog.js — atomic ownership transfer + immutable privacy snapshot
 import { initializeApp, getApps, cert } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 import { hasDogWriteAccess } from './_lib/dog-access.js'
 
-if (!getApps().length) {
+if (!isolated() && !getApps().length) {
   initializeApp({
     credential: cert({
       projectId: process.env.FIREBASE_PROJECT_ID,
@@ -21,15 +22,16 @@ function cleanString(v, max = 500) {
 }
 
 export default async function handler(req, res) {
+  if (isolated()) return unavailable(res)
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  const authHeader = req.headers.authorization || ''
+  const authHeader = typeof req.headers?.authorization === 'string' ? req.headers.authorization : ''
   const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null
   if (!idToken) return res.status(401).json({ error: 'Missing Authorization header' })
 
   let uid
   try {
-    const identity = await getAuth().verifyIdToken(idToken)
+    const identity = await getAuth().verifyIdToken(idToken, true)
     if (identity.email_verified !== true) return res.status(403).json({ error: 'Verify your email before transferring ownership' })
     uid = identity.uid
   } catch {
@@ -41,7 +43,9 @@ export default async function handler(req, res) {
   const safeBuyerEmail = cleanString(buyerEmail, 320).toLowerCase()
   const safeBuyerPhone = cleanString(buyerPhone, 80)
 
-  if (!dogId || typeof dogId !== 'string' || !safeBuyerName || !safeBuyerEmail || !safeBuyerEmail.includes('@')) {
+  if (typeof dogId !== 'string' || !dogId.trim() || dogId.includes('/') || dogId === '.' ||
+      dogId === '..' || Buffer.byteLength(dogId) > 1500 ||
+      !safeBuyerName || !safeBuyerEmail || !safeBuyerEmail.includes('@')) {
     return res.status(400).json({ error: 'dogId, buyerName and valid buyerEmail are required' })
   }
 

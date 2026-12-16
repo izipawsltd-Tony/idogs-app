@@ -6,7 +6,7 @@ import type { ToastMessage } from '../../types'
 interface Props {
   dogId: string
   currentPhoto?: string
-  onUpload: (url: string) => void
+  onUpload: (photo: { profilePhotoPath: string; profilePhotoVersion: string }) => void
   toast: (msg: string, type?: ToastMessage['type']) => void
 }
 
@@ -31,8 +31,11 @@ export default function PhotoUpload({ dogId, currentPhoto, onUpload, toast }: Pr
 
       if (!res.ok) throw new Error('Upload failed')
 
-      const { fileUrl } = await res.json()
-      onUpload(fileUrl)
+      // The server records only a private path locator and generation —
+      // never a URL; callers display it via dogProfilePhotoSrc().
+      const { profilePhotoPath, profilePhotoVersion } = await res.json()
+      if (typeof profilePhotoPath !== 'string' || typeof profilePhotoVersion !== 'string') throw new Error('Upload failed')
+      onUpload({ profilePhotoPath, profilePhotoVersion })
       toast('Photo updated! ✓')
     } catch {
       toast('Upload failed — please try again', 'error')

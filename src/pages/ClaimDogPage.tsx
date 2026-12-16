@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { claimTransferredDogs } from '../lib/db'
 import { emitDogUsageChanged } from '../lib/dogUsageEvents'
+import { useClaimantProfilePhotoSrc } from '../lib/dogProfileMedia'
 import type { ToastMessage } from '../types'
 
 interface Props {
@@ -14,7 +15,21 @@ interface ClaimableDog {
   name: string
   breed: string
   profilePhoto: string | null
+  hasPrivatePhoto?: boolean
   transferredAt: string
+}
+
+function ClaimDogAvatar({ dog, user }: { dog: ClaimableDog; user: { uid?: string; getIdToken: () => Promise<string> } | null }) {
+  const photo = useClaimantProfilePhotoSrc(dog, user)
+  return (
+    <div style={{
+      width: 56, height: 56, borderRadius: '50%', flexShrink: 0,
+      background: photo ? `url(${photo}) center/cover` : 'var(--brand-50)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24
+    }}>
+      {!photo && '🐶'}
+    </div>
+  )
 }
 
 export default function ClaimDogPage({ toast }: Props) {
@@ -115,13 +130,7 @@ export default function ClaimDogPage({ toast }: Props) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 24 }}>
         {dogs.map(dog => (
           <div key={dog.id} className="card" style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '16px 20px' }}>
-            <div style={{
-              width: 56, height: 56, borderRadius: '50%', flexShrink: 0,
-              background: dog.profilePhoto ? `url(${dog.profilePhoto}) center/cover` : 'var(--brand-50)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24
-            }}>
-              {!dog.profilePhoto && '🐶'}
-            </div>
+            <ClaimDogAvatar dog={dog} user={user} />
             <div style={{ flex: 1 }}>
               <div style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, color: 'var(--dark)' }}>
                 {dog.name}

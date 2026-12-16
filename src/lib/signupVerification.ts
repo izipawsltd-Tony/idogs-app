@@ -1,4 +1,5 @@
 import { sendEmailVerification, type User } from 'firebase/auth'
+import { assertClientDelivery } from './outboundDeliveryPolicy'
 type Delivery = { status: 'sent' | 'failed'; attemptedAt: number }
 const key = (uid: string) => `idogs.verification.${uid}`
 export function rememberVerificationDelivery(uid: string, status: Delivery['status']) {
@@ -15,6 +16,8 @@ export function verificationDelivery(uid?: string): Delivery | null {
 export async function sendInitialVerification(user: User): Promise<void> {
   if (!user.email || user.emailVerified) return
   try {
+    // Denied delivery is recorded as 'failed' (never 'sent'); the account stays.
+    assertClientDelivery()
     const settings = typeof window === 'undefined' ? undefined : { url: `${window.location.origin}/verify-email` }
     try {
       await sendEmailVerification(user, settings)

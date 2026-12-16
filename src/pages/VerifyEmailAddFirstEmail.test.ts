@@ -19,6 +19,8 @@ vi.mock('../lib/emailPasswordLink', async (orig) => ({
   ...(await orig() as object), sendAddEmailLink: s.send, emailPasswordLinkEnabled: () => s.enabled,
 }))
 vi.stubGlobal('location', { origin: 'https://idogs.com.au' })
+// Trusted Production context for the delivery policy (setup only).
+vi.stubEnv('VITE_VERCEL_ENV', 'production'); vi.stubEnv('VITE_FIREBASE_PROJECT_ID', 'idogs-app')
 import VerifyEmailPage from './VerifyEmailPage'
 import { discoveryRoute } from '../lib/quickSignup'
 

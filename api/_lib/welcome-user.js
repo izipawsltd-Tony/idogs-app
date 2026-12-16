@@ -1,4 +1,6 @@
+import { sendResend, mailAllowed } from './resend-policy.js'
 import { createHash } from 'node:crypto'
+import { denyOutboundDelivery } from './outbound-delivery-policy.js'
 
 export const welcomeMessage = {
   subject: 'Welcome to iDogs — their story starts here',
@@ -8,7 +10,7 @@ export const welcomeMessage = {
 // Fixed content and recipient from Firebase Auth; never accept an address or
 // message from the caller. A server-only address hash prevents repeated sends
 // across retries, concurrent requests, and deleted/re-created accounts.
-export function welcomeHandler({ verifyToken, db, apiKey, fetchImpl = fetch, now = Date.now }) {
+export function welcomeHandler({ verifyToken, db, apiKey, fetchImpl = fetch, now = Date.now, env = process.env }) {
   return async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -20,7 +22,9 @@ export function welcomeHandler({ verifyToken, db, apiKey, fetchImpl = fetch, now
     } catch { return res.status(401).json({ error: 'Unauthorized' }) }
     if (!identity.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identity.email)) return res.status(200).json({ sent: false, reason: 'no_email' })
     // Isolated QA has no email credentials and cannot send real messages.
-    if (!apiKey) return res.status(200).json({ sent: false, reason: 'email_unavailable' })
+    if (!apiKey || !mailAllowed('welcome', identity.email, env)) return res.status(200).json({ sent: false, reason: 'email_unavailable' })
+    // Before the idempotency claim, so a denied context reserves nothing.
+    if (denyOutboundDelivery(res, env)) return
     const key = createHash('sha256').update(identity.email.trim().toLowerCase()).digest('hex')
     const ref = db.collection('accountWelcomeDeliveries').doc(key)
     const timestamp = now()
@@ -35,12 +39,12 @@ export function welcomeHandler({ verifyToken, db, apiKey, fetchImpl = fetch, now
         return true
       })
       if (!claim) return res.status(200).json({ sent: false, reason: 'already_requested' })
-      const response = await fetchImpl('https://api.resend.com/emails', {
+      const response = await sendResend('welcome', {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': `welcome-v1/${key}` },
         body: JSON.stringify({ from: 'iDogs <noreply@idogs.com.au>', to: [identity.email], subject: welcomeMessage.subject, text: welcomeMessage.text }),
         signal: AbortSignal.timeout(8000),
-      })
+      }, fetchImpl, env)
       if (!response.ok) throw new Error('provider rejected')
       await ref.set({ sentAt: now(), leaseUntil: 0 }, { merge: true })
       return res.status(200).json({ sent: true })

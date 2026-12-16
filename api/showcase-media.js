@@ -23,22 +23,24 @@
 // and api/create-showcase-enquiry.js each do independently, not a value
 // carried over from either of them.
 //
-// GUARANTEE (tested end-to-end in scripts/test-showcase-media-delivery.mjs):
-// the NEXT request to THIS endpoint, made at any point after disable,
-// rotate, expiry, unpublish, hide, or downgrade, is denied immediately —
-// nothing here is ever cached across requests. What this endpoint cannot
-// retroactively undo is a REDIRECT TARGET already resolved and in flight
-// to a browser at the exact moment of revocation: that one short-lived
-// (SHORT_LIVED_REDIRECT_TTL_MS — 60 seconds, not 15 minutes) signed URL
-// keeps working for the remainder of its own brief TTL, exactly like any
-// bearer credential already handed out cannot be un-handed. This
-// file does not claim — and is not tested to claim — that an
-// ALREADY-ISSUED redirect target is instantaneously killed; it claims,
-// and IS tested to prove, that no NEW one can ever be minted once any
-// part of the chain above has been revoked.
+// DELIVERY (IGV1-SHOWCASE-CUTOFF-LOCAL-01): the bytes are streamed by THIS
+// function (api/_lib/showcase-media-delivery.js) — no redirect, no signed
+// URL, no Storage locator reaches the browser. The chain above runs for every
+// fresh GET, HEAD and Range request BEFORE any Storage call, so a request
+// made after the share closes gets a 404 with zero media and zero Storage
+// calls. HEAD is metadata only; a Range request streams only the requested
+// slice (206); nothing is buffered in memory.
 //
-// GET /api/showcase-media?token=...&puppyRef=...&mediaId=...&kind=photo|video
-// Returns: 302 redirect to a 60-second signed URL | 404 | 429 | 400
+// GUARANTEE (tested in scripts/showcase-media-delivery.test.js): the NEXT
+// request to THIS endpoint, made at any point after disable, rotate, expiry,
+// unpublish, hide, or downgrade, is denied immediately — nothing here is ever
+// cached across requests. What this endpoint cannot undo is a response that
+// is ALREADY streaming when the share closes (it finishes, bounded by the
+// 20 MiB ceiling) or bytes a browser already received.
+//
+// GET|HEAD /api/showcase-media?token=...&puppyRef=...&mediaId=...&kind=photo|video
+// Returns: 200 | 206 | 416 bytes (or headers only for HEAD), always
+// `private, no-store` | 404 | 405 | 429 | 400 | 500
 
 import { initializeApp, getApps, cert } from 'firebase-admin/app'
 import { getFirestore } from 'firebase-admin/firestore'
@@ -46,8 +48,10 @@ import { getStorage } from 'firebase-admin/storage'
 import { requireStorageBucket, logConfigError } from './_lib/require-config.js'
 import { getClientIp, hashClientKey } from './_lib/rate-limit.js'
 import { checkDurableRateLimit } from './_lib/durable-rate-limit.js'
+import { logSanitizedError } from './_lib/http-helpers.js'
 import { hashShareToken, isShareLive, isTenantPlusEligible } from './_lib/showcase-share.js'
-import { resolveVisiblePuppyByRef, signMediaItems, SHORT_LIVED_REDIRECT_TTL_MS } from './_lib/showcase-media-access.js'
+import { resolveVisiblePuppyByRef } from './_lib/showcase-media-access.js'
+import { createShowcaseMediaDelivery } from './_lib/showcase-media-delivery.js'
 
 if (!getApps().length) {
   initializeApp({
@@ -70,7 +74,10 @@ const MEDIA_RATE_LIMIT_WINDOW_MS = Number(process.env.SHOWCASE_MEDIA_RATE_LIMIT_
 const MEDIA_RATE_LIMIT_MAX_REQUESTS = Number(process.env.SHOWCASE_MEDIA_RATE_LIMIT_MAX_REQUESTS) || 90
 
 export default async function handler(req, res) {
-  if (req.method !== 'GET') {
+  // No-store before ANY response (400/404/405/429/500 as well as bytes).
+  res.setHeader('Cache-Control', 'private, no-store')
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD')
     return res.status(405).json({ error: 'Method not allowed' })
   }
 
@@ -177,29 +184,21 @@ export default async function handler(req, res) {
       return res.status(404).json({ error: 'Not found' })
     }
 
-    const bucket = getStorage().bucket(bucketName)
-    const [signed] = await signMediaItems(bucket, [mediaItem], SHORT_LIVED_REDIRECT_TTL_MS)
-    if (!signed) {
-      // Storage object no longer exists (deleted, or a data-integrity
-      // edge case) — same generic 404 as every other denial.
-      return res.status(404).json({ error: 'Not found' })
+    // First Storage access of this request — only reached once the whole
+    // chain above has passed. The delivery helper additionally refuses any
+    // path that is not this puppy's own Showcase media location.
+    const bucket = () => getStorage().bucket(bucketName)
+    return await createShowcaseMediaDelivery(bucket)(req, res, {
+      path: mediaItem.path, kind, tenantId: showcase.tenantId, dogId: resolved.dogId,
+    })
+  } catch {
+    // Fixed label + code only: never the raw error (it can embed object paths).
+    logSanitizedError('showcase-media', 'MEDIA_DELIVERY_FAILED')
+    if (res.headersSent) {
+      if (!res.destroyed) res.destroy()
+      return
     }
-
-    // A short-lived redirect (not a stream) — GCS signed URLs support
-    // HTTP range requests natively, which real video playback/seeking
-    // needs; proxying bytes through this serverless function would mean
-    // re-implementing Range-header passthrough for files up to 30-50MB
-    // (see api/_lib/image-pipeline.js's own MAX_IMAGE_INPUT_BYTES/
-    // MAX_VIDEO_INPUT_BYTES) with real risk of exceeding a serverless
-    // function's execution-time budget on a slow connection. The
-    // SHORT_LIVED_REDIRECT_TTL_MS window (60s, freshly minted on every
-    // request, never the 15-minute breeder-authenticated TTL) is what
-    // keeps this safe despite handing out a real Storage URL for that
-    // brief moment — see this file's own header "GUARANTEE" paragraph.
-    res.setHeader('Cache-Control', 'no-store')
-    return res.redirect(302, signed.url)
-  } catch (err) {
-    console.error('showcase-media lookup error:', err)
+    res.setHeader('Cache-Control', 'private, no-store')
     return res.status(500).json({ error: 'Internal error' })
   }
 }

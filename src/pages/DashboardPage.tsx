@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
+import { useDogProfilePhotoSrc } from '../lib/dogProfileMedia'
 import { useRequestGuard } from '../hooks/useRequestGuard'
 import {
   getDogs, getAllPendingReminders,
@@ -432,6 +433,8 @@ function PanelCard({
 // ── Dog row ───────────────────────────────────────────────────────────────────
 
 function DogRow({ dog }: { dog: Dog }) {
+  const { user } = useAuth()
+  const photo = useDogProfilePhotoSrc(dog, user)
   return (
     <Link to={`/app/dogs/${dog.id}`} style={{ textDecoration: 'none' }}>
       <div style={{
@@ -445,12 +448,12 @@ function DogRow({ dog }: { dog: Dog }) {
       >
         <div style={{
           width: 40, height: 40, borderRadius: '50%', flexShrink: 0,
-          background: dog.profilePhoto ? undefined : 'var(--brand-50)',
-          backgroundImage: dog.profilePhoto ? `url(${dog.profilePhoto})` : undefined,
+          background: photo ? undefined : 'var(--brand-50)',
+          backgroundImage: photo ? `url(${photo})` : undefined,
           backgroundSize: 'cover', backgroundPosition: 'center',
           display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18,
         }}>
-          {!dog.profilePhoto && LIFE_STAGE_EMOJI[dog.lifeStage]}
+          {!photo && LIFE_STAGE_EMOJI[dog.lifeStage]}
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           {/* Long single-word names (no spaces, e.g. underscore-joined test

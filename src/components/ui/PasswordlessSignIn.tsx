@@ -7,6 +7,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { trackCompletedRegistration } from '../../lib/metaPixel'
 import { phoneSignInErrorCode, phoneSignInErrorMessage } from '../../lib/phoneSignInError'
 import SignupConsent from './SignupConsent'
+import { assertClientDelivery } from '../../lib/outboundDeliveryPolicy'
 
 export default function PasswordlessSignIn({ next, signup = false, phoneOnly = false, onBusyChange }: { next: string; signup?: boolean; phoneOnly?: boolean; onBusyChange?: (busy: boolean) => void }) {
   const navigate = useNavigate(), { finishQuickSignIn } = useAuth()
@@ -25,6 +26,7 @@ export default function PasswordlessSignIn({ next, signup = false, phoneOnly = f
       if (phoneOnly && !agreed) throw new Error('Please agree to the Terms & Conditions before continuing.')
       if (phoneOnly && signup && !name.trim()) throw new Error('Please enter a user name.')
       if (method === 'email') {
+        assertClientDelivery()
         if (!options.emailLink) throw new Error('Email link sign-in is not available yet. Please use Google or your existing password.')
         const flow = crypto.randomUUID(), key = PENDING_SIGNIN_PREFIX + flow
         // Store contact details locally, never in the emailed URL.
@@ -39,6 +41,7 @@ export default function PasswordlessSignIn({ next, signup = false, phoneOnly = f
         if (isNew) await trackCompletedRegistration()
         navigate(next, { replace: true })
       } else {
+        assertClientDelivery()
         if (!options.phone) throw new Error('Phone sign-in is not available yet. Please use email or Google.')
         const number = normalizeSigninPhone(phone)
         if (options.phoneTestOnly && number !== '+16505553434') throw new Error('Mobile sign-in is limited to the supplied test number on this QA site. Please use email and password to try your own account.')

@@ -1,17 +1,20 @@
+import { isolated, unavailable } from './_lib/sec97-keyless.js'
 import { initializeApp, getApps, cert } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { getFirestore } from 'firebase-admin/firestore'
 import { getStorage } from 'firebase-admin/storage'
 import { requireStorageBucket } from './_lib/require-config.js'
 import { allowedHistoricalMedia } from './_lib/legacy-history-recovery.js'
-if (!getApps().length) initializeApp({ credential: cert({ projectId: process.env.FIREBASE_PROJECT_ID, clientEmail: process.env.FIREBASE_CLIENT_EMAIL, privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n') }) })
+if (!isolated() && !getApps().length) initializeApp({ credential: cert({ projectId: process.env.FIREBASE_PROJECT_ID, clientEmail: process.env.FIREBASE_CLIENT_EMAIL, privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n') }) })
 export default async function handler(req, res) {
+  if (isolated()) return unavailable(res)
   res.setHeader('Cache-Control', 'private, no-store')
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
-  const token = (req.headers.authorization || '').match(/^Bearer (.+)$/)?.[1]
+  const token = typeof req.headers?.authorization === 'string'
+    ? req.headers.authorization.match(/^Bearer (\S+)$/)?.[1] : undefined
   if (!token) return res.status(401).json({ error: 'Sign in required' })
   let uid
-  try { uid = (await getAuth().verifyIdToken(token)).uid } catch { return res.status(401).json({ error: 'Sign in required' }) }
+  try { uid = (await getAuth().verifyIdToken(token, true)).uid } catch { return res.status(401).json({ error: 'Sign in required' }) }
   const { snapshotId, dogId } = req.body || {}
   if (typeof snapshotId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(snapshotId) || typeof dogId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(dogId)) return res.status(400).json({ error: 'Invalid history' })
   const bucketName = requireStorageBucket()

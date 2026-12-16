@@ -1,6 +1,7 @@
 // Read-only internal diagnostics. Never sends SMS or accesses customer records.
 import { checkCronAuth } from './_lib/cron-auth.js'
 import { smsSendGate } from './_lib/sms-sender-readiness.js'
+import { denyOutboundDelivery } from './_lib/outbound-delivery-policy.js'
 import { normalizeAustralianMobile } from './_lib/sms-addon.js'
 import { initializeApp, getApps, cert } from 'firebase-admin/app'
 import { getFirestore } from 'firebase-admin/firestore'
@@ -10,6 +11,9 @@ export default async function handler(req, res) {
   const auth = checkCronAuth(req)
   if (!auth.authorized) return res.status(auth.status).json(auth.body)
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
+  // Readiness authenticates against ClickSend with live credentials; only a
+  // confirmed Production context may do that.
+  if (denyOutboundDelivery(res)) return
   const gate = smsSendGate()
   const result = {
     sourceSha: process.env.VERCEL_GIT_COMMIT_SHA || null,

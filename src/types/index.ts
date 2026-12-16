@@ -44,7 +44,13 @@ export interface Dog {
   // same immutability contract as tenantId.
   sourceType?: 'BREEDER_ISSUED' | 'OWNER_CREATED' | 'IMPORTED'
   createdByUserId?: string
+  // Legacy public URL (pre IGV1-PUBLIC-MEDIA-LOCAL-01); left untouched.
   profilePhoto?: string
+  // Private profile photo locator + authoritative object generation, written
+  // only by api/upload.js. A path, never a URL; resolve for display with
+  // dogProfilePhotoSrc() (src/lib/dogProfileMedia.ts).
+  profilePhotoPath?: string
+  profilePhotoVersion?: string
   // Ordered gallery — index 0 is the private-workspace "cover" (distinct
   // from a Showcase's own public cover — see ShowcasePuppyEntry.
   // publishedPhotoIds above). Codex fix-round ("Revocable media

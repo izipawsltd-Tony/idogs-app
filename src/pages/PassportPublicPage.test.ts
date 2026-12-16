@@ -11,6 +11,14 @@ it('keeps a genuine 404 distinct from a temporary server failure', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 404, ok: false }))
   const view = await render(); expect(JSON.stringify(view.toJSON())).toContain('Passport not found'); expect(view.root.findAllByType('button')).toHaveLength(0); view.unmount()
 })
+it('shows the puppy avatar from the server-provided private-delivery route (no login, no signed link handled client-side)', async () => {
+  const route = '/api/dog-profile-photo?passportId=QR-RUBY&v=11'
+  const dog = { name: 'Ruby', breed: 'Poodle', sex: 'female', dateOfBirth: '2026-10-01', lifeStage: 'puppy', passportId: 'QR-RUBY', profilePhoto: route }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 200, ok: true, json: async () => ({ dog, vaccines: [], healthTests: [] }) }))
+  const view = await render()
+  const text = JSON.stringify(view.toJSON())
+  expect(text).toContain(route); expect(text).not.toMatch(/storage\.googleapis|X-Goog/); view.unmount()
+})
 it('offers retry after a temporary outage without leaking raw details or pretending that the profile was removed', async () => {
   const request = vi.fn().mockResolvedValueOnce({ status: 500, ok: false }).mockResolvedValueOnce({ status: 200, ok: true, json: async () => ({ dog: { name: 'Ruby', breed: 'Poodle', sex: 'female', dateOfBirth: '2026-10-01', lifeStage: 'puppy', passportId: 'QR-RUBY' }, vaccines: [], healthTests: [] }) })
   vi.stubGlobal('fetch', request)

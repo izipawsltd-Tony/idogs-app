@@ -87,3 +87,11 @@ it('denies signed-out and former owners before storage', async () => {
   expect((await post(upload, data, 'former')).code).toBe(403)
   expect(state.save).not.toHaveBeenCalled()
 })
+it('rejects unknown routes and fails closed on private ACL failure', async () => {
+  expect((await post(upload, {dogId:'puppy',base64:pixel}, 'owner', {type:'typo'})).code).toBe(400)
+  expect(state.save).not.toHaveBeenCalled()
+  state.save.mockRejectedValueOnce(Object.assign(new Error('ACL unavailable'), {code:400}))
+  expect((await post(upload, data)).code).toBe(500)
+  expect(state.save).toHaveBeenCalledTimes(1)
+  expect(state.sign).not.toHaveBeenCalled()
+})

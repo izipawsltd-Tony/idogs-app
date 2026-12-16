@@ -35,6 +35,7 @@ import { getAuth } from 'firebase-admin/auth'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 import { capForPlan, getOwnedActiveDogsSorted } from './_lib/dog-cap.js'
 import { computeEffectivePlan, hasValidInternalEntitlement } from './_lib/entitlements.js'
+import { applyDeliveryHeaders, dogProfilePhotoForResponse, parseProfilePath } from './_lib/public-media-delivery.js'
 
 if (!getApps().length) {
   initializeApp({
@@ -93,17 +94,29 @@ export default async function handler(req, res) {
   try {
     if (action === 'check') {
       const dogsSnap = await buildQuery().get()
+      // The entitlement here IS the query above (verified buyer email +
+      // still 'transferred'), re-run on every call. A private photo is shown
+      // through the stable same-origin Passport photo route (application
+      // bytes, re-authorized on every request) — never a native signed URL or
+      // storage locator. Dogs with no usable Passport ID or private photo keep
+      // the valid legacy stored URL, else null.
       const dogs = []
-      dogsSnap.forEach(d => {
+      for (const d of dogsSnap.docs || []) {
         const data = d.data()
+        const profilePhoto = dogProfilePhotoForResponse(d.id, data)
         dogs.push({
           id: d.id,
           name: data.name,
           breed: data.breed,
-          profilePhoto: data.profilePhoto || null,
+          profilePhoto,
+          // Boolean only (never the locator): the app fetches the private
+          // thumbnail through the bearer dogId route, which re-derives this
+          // same verified-email pending-transfer entitlement.
+          hasPrivatePhoto: Boolean(parseProfilePath(data.profilePhotoPath, d.id)),
           transferredAt: data.transferredAt,
         })
-      })
+      }
+      applyDeliveryHeaders(res, 'private, no-store')
       return res.status(200).json({ dogs })
     }
 

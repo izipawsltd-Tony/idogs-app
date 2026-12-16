@@ -25,6 +25,9 @@ export interface PublishedLandingMedia {
   slotId: string
   kind: LandingMediaKind
   url: string
+  // Present only on private-delivery records (IGV1-PUBLIC-MEDIA-LOCAL-01).
+  delivery?: 'private-signed'
+  generation?: string
   path: string
   contentType: string
   filename: string
@@ -81,7 +84,16 @@ export async function fetchPublishedLandingMedia(slotId: LandingSlotId): Promise
     const [{ db }, { doc, getDoc }] = await Promise.all([import('./firebase'), import('firebase/firestore')])
     const snap = await getDoc(doc(db, 'landingMediaPublished', slotId))
     if (!snap.exists()) return null
-    return snap.data() as PublishedLandingMedia
+    const data = snap.data() as PublishedLandingMedia
+    // Private-delivery records carry no public Storage URL: the source is
+    // always the same-origin route for THIS slot (re-checked server-side on
+    // every request), rebuilt here rather than trusted from the document.
+    // Legacy records keep their stored public URL unchanged.
+    if (data.delivery === 'private-signed') {
+      const v = typeof data.generation === 'string' && /^\d{1,24}$/.test(data.generation) ? `&v=${data.generation}` : ''
+      return { ...data, url: `/api/published-landing-media?slotId=${encodeURIComponent(slotId)}${v}` }
+    }
+    return data
   } catch {
     return null
   }

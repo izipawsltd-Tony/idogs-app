@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
 import { welcomeHandler } from '../api/_lib/welcome-user.js'
 
-function setup({ apiKey = 'test-key', identity = { uid: 'new-user', email: 'owner@example.invalid' }, failure = false } = {}) {
+const productionEnv = { VERCEL_ENV: 'production', FIREBASE_PROJECT_ID: 'idogs-app', APP_URL: 'https://idogs.com.au' }
+
+function setup({ apiKey = 'test-key', identity = { uid: 'new-user', email: 'owner@example.invalid' }, failure = false, env = productionEnv } = {}) {
   const rows = new Map()
   const ref = key => ({ key, set: async data => rows.set(key, { ...rows.get(key), ...data }) })
   const db = {
@@ -10,7 +12,7 @@ function setup({ apiKey = 'test-key', identity = { uid: 'new-user', email: 'owne
   }
   const fetchImpl = vi.fn(async () => { if (failure) throw new Error('timeout'); return { ok: true } })
   const verifyToken = vi.fn(async token => { if (token !== 'valid') throw new Error('invalid'); return identity })
-  const handler = welcomeHandler({ verifyToken, db, apiKey, fetchImpl, now: () => 1000000 })
+  const handler = welcomeHandler({ verifyToken, db, apiKey, fetchImpl, now: () => 1000000, env })
   async function request(overrides = {}) {
     const res = { setHeader: vi.fn(), status(code) { this.code = code; return this }, json(body) { this.body = body; return this } }
     await handler({ method: 'POST', headers: { authorization: 'Bearer valid' }, ...overrides }, res)

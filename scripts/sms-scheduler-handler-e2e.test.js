@@ -38,8 +38,9 @@ async function execute(){const {res,out}=response();await handler({method:'POST'
 beforeEach(()=>{
  state.rows.clear();state.deliveries.clear();state.calls=[];state.enabled=true
  vi.stubEnv('CRON_SECRET','qa-cron')
- vi.stubEnv('APP_URL','https://idogs-app-staging.vercel.app')
- vi.stubEnv('FIREBASE_PROJECT_ID','idogs-app-staging')
+ vi.stubEnv('VERCEL_ENV','production')
+ vi.stubEnv('APP_URL','https://idogs.com.au')
+ vi.stubEnv('FIREBASE_PROJECT_ID','idogs-app')
  vi.stubEnv('RESEND_API_KEY','')
  state.rows.set('users/owner',{emailReminders:false,phone:'0412345678',
   reminderDays:7,reminderFrequency:'once'})
