@@ -11,7 +11,7 @@ import QRCode from 'qrcode'
 import { useAuth } from '../hooks/useAuth'
 import {
   getDog, getDogs, getVaccineRecords, getWormingRecords, getHealthTests,
-  addWormingReminder, getReminders, getActivityNotes, addActivityNote, updateActivityNote, deleteActivityNote,
+  addWormingReminder, getReminders, getActivityNotes, updateActivityNote, deleteActivityNote,
   addVaccineRecord, deleteVaccineRecord, updateVaccineRecord, addHealthTest, updateHealthTest, deleteHealthTest, completeReminder, addReminder, updateReminder,
   addWormingRecord, deleteWormingRecord,
   getScanCount, deleteDog, updateDog, transferDogOwnership, getDogDocuments, deleteDocument, updateDocument, logAudit, syncLifeStage,
@@ -28,8 +28,8 @@ import type { Dog, VaccineRecord, WormingRecord, HealthTest, Reminder, ActivityN
 import { describeSaleAvailabilitySaveFailure, normalizeSaleAvailabilityErrorCode } from '../lib/saleAvailabilityError'
 import { resolvePedigreeRegister, resolveBreedingEligibility, nextPedigreeRegisterUpdate, initialTransferPedigreeRegister, pedigreeRegisterLabel } from '../lib/breedingCompliance'
 import { describeTransferFailure } from '../lib/transferError'
-import { prepareImageForUpload } from '../lib/imageCompression'
-import { saveNoteWithPhoto, TimelinePhotoError } from '../lib/timelineNoteSave'
+import TimelineNoteComposer from '../components/ui/TimelineNoteComposer'
+import NotePhoto from '../components/ui/NotePhoto'
 import PhotoUpload from '../components/ui/PhotoUpload'
 import RecoveredDogHistory from '../components/ui/RecoveredDogHistory'
 import AIScan from '../components/ui/AIScan'
@@ -159,11 +159,6 @@ export default function DogDetailPage({ toast }: Props) {
   const [scanCount, setScanCount] = useState<number | null>(null)
   const [scanCountError, setScanCountError] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [newNote, setNewNote] = useState('')
-  const [newNoteDate, setNewNoteDate] = useState(() => new Date().toISOString().split('T')[0])
-  const [notePhoto, setNotePhoto] = useState<{ base64: string; mediaType: string; preview: string } | null>(null)
-  const [uploadingNotePhoto, setUploadingNotePhoto] = useState(false)
-  const [savingNote, setSavingNote] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [statusActionLoading, setStatusActionLoading] = useState(false)
   const [showTransfer, setShowTransfer] = useState(false)
@@ -493,38 +488,6 @@ export default function DogDetailPage({ toast }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dogId, user?.uid])
 
-  async function handleAddNote() {
-    if (!newNote.trim() || !dogId) return
-    setSavingNote(true)
-    try {
-      if (notePhoto && !user?.uid) throw new TimelinePhotoError()
-      await saveNoteWithPhoto(notePhoto ? async () => {
-          setUploadingNotePhoto(true)
-          if (!user) throw new TimelinePhotoError()
-          const idToken = await user.getIdToken()
-          return fetch('/api/upload?type=note', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-            body: JSON.stringify({
-              base64: notePhoto.base64,
-              mediaType: notePhoto.mediaType,
-              dogId,
-            }),
-          })
-      } : null, photoUrl => addActivityNote(dogId, newNote.trim(), photoUrl, newNoteDate))
-      const n = await getActivityNotes(dogId)
-      setNotes(n)
-      setNewNote('')
-      setNewNoteDate(new Date().toISOString().split('T')[0])
-      setNotePhoto(null)
-      toast('Note added')
-    } catch (err) {
-      toast(err instanceof TimelinePhotoError ? err.message : 'Failed to add note', 'error')
-    } finally {
-      setUploadingNotePhoto(false)
-      setSavingNote(false)
-    }
-  }
 
   async function handleNoteChanged() {
     if (!dogId) return
@@ -1338,7 +1301,7 @@ export default function DogDetailPage({ toast }: Props) {
         ? <div className="card" style={{ padding: 20 }}><h2>Passport at transfer</h2><p>{dog.passportId || 'Not recorded'}</p><p>This history does not open the current owner's live passport.</p></div>
         : <PassportTab dog={dog} qrUrl={qrUrl} publicUrl={publicUrl} scanCount={scanCount} scanCountError={scanCountError} onRetryScanCount={retryScanCount} toast={toast} />)}
       {tab === 'documents' && <DocumentsTab documents={documents} setDocuments={setDocuments} dogName={dog.name} dogId={dog.id} toast={toast} error={documentsError} onRetry={retryDocuments} canEdit={!historicalSnapshot && isCurrentOwner(dog, user?.uid || '')} />}
-      {tab === 'timeline' && <TimelineTab key={dog.id + (user?.uid || "")} dog={dog} notes={notes} newNote={newNote} setNewNote={setNewNote} newNoteDate={newNoteDate} setNewNoteDate={setNewNoteDate} onAddNote={handleAddNote} saving={savingNote} vaccines={vaccines} wormings={wormings} healthTests={healthTests} lifeStageEvents={lifeStageEvents} notePhoto={notePhoto} setNotePhoto={setNotePhoto} uploadingNotePhoto={uploadingNotePhoto} toast={toast} notesError={notesError} auditError={auditError} vaccinesError={vaccinesError} wormingError={wormingError} healthTestsError={healthTestsError} onRetry={retryTimeline} dogId={dogId} onNoteChanged={handleNoteChanged} canEdit={isCurrentOwner(dog, user?.uid || '')} />}
+      {tab === 'timeline' && <TimelineTab key={dog.id + (user?.uid || "")} dog={dog} notes={notes} vaccines={vaccines} wormings={wormings} healthTests={healthTests} lifeStageEvents={lifeStageEvents} toast={toast} notesError={notesError} auditError={auditError} vaccinesError={vaccinesError} wormingError={wormingError} healthTestsError={healthTestsError} onRetry={retryTimeline} dogId={dogId} onNoteChanged={handleNoteChanged} snapshotId={historicalSnapshot?.id} canEdit={isCurrentOwner(dog, user?.uid || '')} />}
 
       {tab === 'breeding' && !isOwner && historicalSnapshot && <HistoricalBreedingTab heatCycles={historicalSnapshot.heatCycles || []} />}
       {tab === 'breeding' && !isOwner && !historicalSnapshot && <BreedingTab dog={dog} dogId={dogId!} userState={userState} onUpdate={async (updates) => {
@@ -3077,7 +3040,8 @@ type StoryEvent = {
   icon: string
   title: string
   detail?: string
-  photoUrl?: string
+  photoRef?: string
+  legacyPhoto?: boolean
   kind: 'birth' | 'vaccine' | 'worming' | 'health' | 'stage' | 'transfer' | 'note'
 }
 
@@ -3150,7 +3114,7 @@ function buildStoryEvents(dog: Dog, vaccines: VaccineRecord[], wormings: Worming
     // Timeline ordering/display, not createdAt (the date the note record
     // was saved) — falls back to createdAt for notes added before this
     // field existed.
-    events.push({ date: n.noteDate || n.createdAt, id: n.id, icon: '📝', title: n.note, photoUrl: n.photoUrl, kind: 'note' })
+    events.push({ date: n.noteDate || n.createdAt, id: n.id, icon: '📝', title: n.note, photoRef: n.photoRef, legacyPhoto: !n.photoRef && !!n.photoUrl, kind: 'note' })
   })
 
   events.push(...getPastMilestoneEvents(dog.dateOfBirth, dog.createdAt))
@@ -3183,14 +3147,10 @@ const STORY_EVENT_COLOR: Record<StoryEvent['kind'], string> = {
   note: 'var(--brand-600)',
 }
 
-function TimelineTab({ dog, notes, newNote, setNewNote, newNoteDate, setNewNoteDate, onAddNote, saving, vaccines, wormings, healthTests, lifeStageEvents, notePhoto, setNotePhoto, uploadingNotePhoto, toast, notesError, auditError, vaccinesError, wormingError, healthTestsError, onRetry, dogId, onNoteChanged, canEdit }: {
-  dog: Dog; notes: ActivityNote[]; newNote: string; setNewNote: (v: string) => void;
-  newNoteDate: string; setNewNoteDate: (v: string) => void;
-  onAddNote: () => void; saving: boolean;
+function TimelineTab({ dog, notes, vaccines, wormings, healthTests, lifeStageEvents, toast, notesError, auditError, vaccinesError, wormingError, healthTestsError, onRetry, dogId, onNoteChanged, snapshotId, canEdit }: {
+  snapshotId?: string
+  dog: Dog; notes: ActivityNote[];
   vaccines: VaccineRecord[]; wormings: WormingRecord[]; healthTests: HealthTest[]; lifeStageEvents: AuditEntry[];
-  notePhoto: { base64: string; mediaType: string; preview: string } | null;
-  setNotePhoto: (p: { base64: string; mediaType: string; preview: string } | null) => void;
-  uploadingNotePhoto: boolean;
   toast: (msg: string, type?: ToastMessage['type']) => void
   notesError?: boolean; auditError?: boolean
   vaccinesError?: boolean; wormingError?: boolean; healthTestsError?: boolean
@@ -3226,6 +3186,7 @@ function TimelineTab({ dog, notes, newNote, setNewNote, newNoteDate, setNewNoteD
     <div>
       <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, color: 'var(--dark)', marginBottom: 4 }}>{dog.name}'s story</h2>
       <p style={{ fontSize: 13, color: 'var(--light)', marginBottom: 16 }}>Every milestone, automatically gathered in one place.</p>
+      {canEdit && !snapshotId && <TimelineNoteComposer dogId={dog.id} onSaved={onNoteChanged} toast={toast} />}
       {canEdit ? <PuppyUpdatesManager key={dog.id} dog={dog} onUpdates={setUpdates} onEditReady={bindEdit} /> : <div style={{ marginBottom: 20, padding: 12, color: 'var(--mid)', fontSize: 12 }}>This dog has been transferred. New owner's private notes and photos are hidden from the previous owner.</div>}
 
       {hasIncompleteData && (
@@ -3265,15 +3226,8 @@ function TimelineTab({ dog, notes, newNote, setNewNote, newNoteDate, setNewNoteD
                   {e.icon}
                 </div>
                 <div className="card" style={{ padding: '12px 16px' }}>
-                  {e.photoUrl && (
-                    <img
-                      src={e.photoUrl}
-                      alt=""
-                      style={{
-                        width: '100%', maxHeight: 320, objectFit: 'contain',
-                        background: 'var(--sand)', borderRadius: 8, marginBottom: 10,
-                      }}
-                    />
+                  {e.kind === 'note' && e.id && (e.photoRef || e.legacyPhoto) && (
+                    <NotePhoto noteId={e.id} hasPhotoRef={!!e.photoRef} snapshotId={snapshotId} />
                   )}
                   <div style={{ fontSize: 14, color: 'var(--dark)', lineHeight: 1.6, marginBottom: 4 }}>{e.title}</div>
                   {e.detail && <div style={{ fontSize: 13, color: 'var(--mid)', marginBottom: 4 }}>{e.detail}</div>}

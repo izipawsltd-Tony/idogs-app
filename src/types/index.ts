@@ -463,7 +463,10 @@ export interface ActivityNote {
   id: string
   dogId: string
   note: string
+  /** Legacy permanent URL (pre-#103). Never rendered; shown as unavailable. */
   photoUrl?: string
+  /** Opaque private-photo reference; viewed only via /api/get-note-photo-url. */
+  photoRef?: string
   createdBy: string
   createdAt: string
   noteDate?: string

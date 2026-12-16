@@ -3,6 +3,7 @@ import {
   query, where, serverTimestamp, setDoc, Timestamp, deleteField, runTransaction
 } from 'firebase/firestore'
 import { db, auth } from './firebase'
+import { puppyPhotoBody } from './puppyPhotoBody'
 import type { Dog, DogFormData, VaccineRecord, WormingRecord, HealthTest, Reminder, ActivityNote, UserProfile, Litter, LifeStage, LitterShowcase, ShowcaseAvailability, ShowcasePuppyEntry } from '../types'
 import { calculateLifeStage, LIFE_STAGE_LABELS } from './utils'
 import { clearAcquisition } from './acquisition'
@@ -934,7 +935,7 @@ export async function getActivityNotes(
   })
 }
 
-export async function addActivityNote(dogId: string, note: string, photoUrl?: string, noteDate?: string): Promise<string> {
+export async function addActivityNote(dogId: string, note: string, photoRef?: string, noteDate?: string): Promise<string> {
   const ref = await addDoc(collection(db, 'activityNotes'), {
     dogId, note, createdBy: uid(), createdAt: serverTimestamp(),
     // FIX (missing feature: no way to backdate an Activity Note): users
@@ -944,7 +945,7 @@ export async function addActivityNote(dogId: string, note: string, photoUrl?: st
     // provided — is the date the EVENT actually happened, and is what
     // the Timeline should sort/display by for this note.
     ...(noteDate ? { noteDate } : {}),
-    ...(photoUrl ? { photoUrl } : {}),
+    ...(photoRef ? { photoRef } : {}),
   })
   return ref.id
 }
@@ -1286,19 +1287,6 @@ export async function uploadShowcaseMedia(dogId: string, base64: string, kind: '
   return res.json()
 }
 
-// Implementation Phase 1 ("Unified Media & Performance" audit, direct-
-// upload architecture): decodes a base64 string (as produced by
-// lib/imageCompression.ts's prepareImageForUpload()) back into a real
-// Blob, so it can be sent as the BODY of a direct PUT to a signed
-// Storage URL instead of re-wrapping it in another layer of JSON/
-// base64. Local to this module — nothing else needs it.
-function base64ToBlob(base64: string, mediaType: string): Blob {
-  const byteChars = atob(base64)
-  const bytes = new Uint8Array(byteChars.length)
-  for (let i = 0; i < byteChars.length; i++) bytes[i] = byteChars.charCodeAt(i)
-  return new Blob([bytes], { type: mediaType })
-}
-
 // Implementation Phase 1: uploads one photo or video for a puppy's
 // Showcase gallery by sending the file BYTES DIRECTLY to Storage via a
 // short-lived signed URL (api/request-showcase-media-upload.js), then
@@ -1322,7 +1310,7 @@ export async function uploadShowcaseMediaDirect(dogId: string, kind: 'photo' | '
   // can be sent along with the grant request — lets the server reject
   // an oversized video before ever minting a signed URL, instead of
   // only discovering it after the PUT has already happened.
-  const body = typeof fileOrBase64 === 'string' ? base64ToBlob(fileOrBase64, contentType) : fileOrBase64
+  const body = typeof fileOrBase64 === 'string' ? puppyPhotoBody(fileOrBase64, contentType) : fileOrBase64
 
   const requestRes = await fetch('/api/request-showcase-media-upload', {
     method: 'POST',

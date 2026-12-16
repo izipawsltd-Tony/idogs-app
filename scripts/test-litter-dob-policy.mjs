@@ -106,7 +106,8 @@ function partitionLitterPuppies(dogs, puppyIds) {
   const src = readFileSync(new URL('../src/pages/LittersPage.tsx', import.meta.url), 'utf8')
   const apiSrc = readFileSync(new URL('../api/update-litter.js', import.meta.url), 'utf8')
   check('handleSaveLitter calls the server endpoint (updateLitter from lib/db) rather than writing Firestore directly',
-    /const \{ updatedPuppyCount \} = await updateLitter\(litterId, editLitterForm\)/.test(src))
+    /const patch = litterEditPatch\(litter, editLitterForm\)/.test(src) &&
+    /const \{ updatedPuppyCount \} = await updateLitter\(litterId, patch\)/.test(src))
   check('api/update-litter.js blocks clearing actualBirthDate while puppies exist',
     /hasPuppies && !safePatch\.actualBirthDate/.test(apiSrc))
   check('api/update-litter.js propagates DOB changes via the shared litter-eligibility policy (partitionLitterCandidatesServer), not a bare isDogTransferred filter',

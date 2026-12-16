@@ -10,9 +10,10 @@
 //
 //   ?type=note — a photo attached to an ActivityNote (timeline/story
 //     entry). Unique filename per upload (a dog can have many note
-//     photos over its lifetime). Does NOT touch profilePhoto or write
-//     anything to Firestore — the client saves the returned fileUrl onto
-//     the note itself separately.
+//     photos over its lifetime). Does NOT touch profilePhoto. The object is
+//     PRIVATE (see _lib/timeline-note-photo.js); only a server-side
+//     binding record is written, and the client saves the returned opaque
+//     photoRef onto the note itself separately.
 //
 // Kept as two clearly-separate branches rather than unified logic, to
 // preserve exactly the separation upload-note-photo.js was originally
@@ -32,6 +33,7 @@ import { requireStorageBucket, logConfigError } from './_lib/require-config.js'
 import { logSanitizedError } from './_lib/http-helpers.js'
 import { canAddDogRecord } from './_lib/dog-access.js'
 import { processImageForStorage, ImagePipelineError } from './_lib/image-pipeline.js'
+import { createPrivateNotePhoto, NOTE_PHOTO_CACHE_CONTROL, isSafeId } from './_lib/timeline-note-photo.js'
 
 // Bounded staging-isolation safety patch: storageBucket is intentionally
 // NOT passed here anymore — it used to fall back to
@@ -54,6 +56,7 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
   const uploadType = req.query.type === 'note' ? 'note' : 'profile'
+  if (uploadType === 'note') res.setHeader('Cache-Control', NOTE_PHOTO_CACHE_CONTROL)
 
   // Fail closed BEFORE any Firebase/Storage request, and before even
   // verifying the caller's token — a missing/malformed
@@ -82,8 +85,15 @@ export default async function handler(req, res) {
   // mediaType is deliberately no longer read from the body at all — see
   // api/_lib/image-pipeline.js: the actual file type is always sniffed
   // from the real bytes, never trusted from a client-supplied claim.
-  const { base64, dogId } = req.body
-  if (!base64 || !dogId) {
+  const { dogId, privateNoteBase64 } = req.body || {}
+  if (uploadType === 'note' && !privateNoteBase64 && req.body?.base64) {
+    return res.status(426).json({ error: 'Update iDogs to save private timeline photos.' })
+  }
+  if (uploadType !== 'note' && privateNoteBase64 !== undefined) {
+    return res.status(400).json({ error: 'Invalid photo destination' })
+  }
+  const base64 = uploadType === 'note' ? privateNoteBase64 : req.body?.base64
+  if (typeof base64 !== 'string' || !base64 || !dogId || (uploadType === 'note' && !isSafeId(dogId))) {
     return res.status(400).json({ error: 'Missing required fields' })
   }
 
@@ -133,16 +143,14 @@ export default async function handler(req, res) {
     }
 
     if (uploadType === 'note') {
-      // ── Note photo: unique filename, no Firestore writes here ──
-      const uniqueName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
-      const filePath = `dogs/${uid}/${dogId}/notes/${uniqueName}`
-      const file = bucket.file(filePath)
-
-      await file.save(buffer, { metadata: { contentType: finalMediaType } })
-      await file.makePublic()
-
-      const fileUrl = `https://storage.googleapis.com/${bucket.name}/${filePath}`
-      return res.status(200).json({ success: true, fileUrl })
+      // ── Note photo: PRIVATE from the first creation request (#103). No
+      // makePublic, no public/token URL; the client saves only the opaque
+      // photoRef and views it via /api/get-note-photo-url. Any failure
+      // (including an ACL rejection) fails closed — never retried public.
+      const { photoRef } = await createPrivateNotePhoto({
+        bucket, db, uid, dogId, buffer, mediaType: finalMediaType, ext,
+      })
+      return res.status(200).json({ success: true, photoRef })
     }
 
     // ── Profile photo: fixed path, overwrites on every call, updates dog.profilePhoto ──

@@ -13,6 +13,9 @@ import { formatDate, formatDateTime, isEligibleSireDog, isEligibleDamDog, isDogT
 import type { Litter, Dog, ToastMessage, LitterShowcase, ShowcaseAvailability, ShowcaseEnquiry, MediaItem } from '../types'
 import { useAuth } from '../hooks/useAuth'
 import { puppyShareUrl } from '../lib/puppyUpdates'
+import { localNoteDate, saveNoteWithPhoto, postPrivateNotePhoto, TimelinePhotoError } from '../lib/timelineNoteSave'
+import { litterEditPatch } from '../lib/litterEdit'
+import { auth } from '../lib/firebaseApp'
 import ExtraLitterButton from '../components/ExtraLitterButton'
 import { useShowcaseRequestGuard } from '../hooks/useShowcaseRequestGuard'
 import { sendTransferEmail } from '../lib/email'
@@ -372,6 +375,9 @@ export default function LittersPage({ toast, dismissAll }: Props) {
     // continuation resumes, no matter how long after this effect runs
     // that turns out to be.
     showcaseGuard.bumpAccountGeneration()
+    setEditingLitter(null)
+    setEditLitterForm({})
+    setSavingLitter(false)
     setShowcases({})
     setShowcaseLoading({})
     setShowcaseBusy({})
@@ -652,17 +658,18 @@ export default function LittersPage({ toast, dismissAll }: Props) {
   }
 
   async function handleSaveLitter(litterId: string, litter: Litter) {
-    // A litter that already has puppies must keep an actual birth date —
-    // clearing it would leave born puppy records pointing at a litter
-    // that (per policy) shouldn't have been able to produce them.
-    if ((litter.puppyIds?.length || 0) > 0 && !editLitterForm.actualBirthDate) {
-      toast('This litter has puppies — actual birth date cannot be cleared', 'error')
+    if (savingLitter || !user || auth.currentUser?.uid !== user.uid) return
+    const gen = showcaseGuard.currentGeneration()
+    const patch = litterEditPatch(litter, editLitterForm)
+    if (!Object.keys(patch).length) {
+      setEditingLitter(null)
       return
     }
-    if (editLitterForm.actualBirthDate && !parseDobStrict(editLitterForm.actualBirthDate)) {
+    if (patch.actualBirthDate && !parseDobStrict(patch.actualBirthDate)) {
       toast('Actual birth date is not a valid past date', 'error')
       return
     }
+    setSavingLitter(true)
     try {
       // Codex round 4, Blocker 3: this now calls the trusted server
       // endpoint (api/update-litter.js) instead of writing directly —
@@ -670,14 +677,24 @@ export default function LittersPage({ toast, dismissAll }: Props) {
       // The server re-decides, from fresh state, which puppies are
       // still safe to propagate the new birth date to (same eligibility
       // policy as litter deletion — still owned, no ownership history).
-      const { updatedPuppyCount } = await updateLitter(litterId, editLitterForm)
-      const [updatedLitters, updatedDogs] = await Promise.all([getLitters(), getDogs()])
-      setLitters(updatedLitters)
-      setDogs(updatedDogs.filter(dog => !dog.isDeceased))
+      const { updatedPuppyCount } = await updateLitter(litterId, patch)
+      if (!isShowcaseRequestCurrent(gen)) return
+      setLitters(items => items.map(item => item.id === litterId ? { ...item, ...patch } : item))
       setEditingLitter(null)
+      try {
+        const [updatedLitters, updatedDogs] = await Promise.all([getLitters(), getDogs()])
+        if (!isShowcaseRequestCurrent(gen)) return
+        setLitters(updatedLitters)
+        setDogs(updatedDogs.filter(dog => !dog.isDeceased))
+      } catch {
+        if (isShowcaseRequestCurrent(gen)) toast('Litter saved. Refresh the page to see the latest records.', 'info')
+        return
+      }
       toast(updatedPuppyCount > 0 ? `Litter updated — ${updatedPuppyCount} puppy record${updatedPuppyCount !== 1 ? 's' : ''} synced to the new birth date` : 'Litter updated!')
     } catch (err) {
-      toast(err instanceof Error && err.message ? err.message : 'Failed to update litter', 'error')
+      if (isShowcaseRequestCurrent(gen)) toast(err instanceof Error && err.message ? err.message : 'Failed to update litter', 'error')
+    } finally {
+      if (isShowcaseRequestCurrent(gen)) setSavingLitter(false)
     }
   }
 
@@ -1267,7 +1284,8 @@ export default function LittersPage({ toast, dismissAll }: Props) {
                             </div>
                             <div className="form-group">
                               <label className="form-label">Actual birth</label>
-                              <input className="form-input" type="date" value={editLitterForm.actualBirthDate || ''} onChange={e => setEditLitterForm(p => ({ ...p, actualBirthDate: e.target.value }))} />
+                              <input className="form-input" type="date" aria-label="Actual birth" readOnly={!!litter.actualBirthDate} value={litter.actualBirthDate || editLitterForm.actualBirthDate || ''} onChange={e => setEditLitterForm(p => ({ ...p, actualBirthDate: e.target.value }))} />
+                              {litter.actualBirthDate && <small style={{ color: 'var(--mid)' }}>Birth date locked. Contact support to correct it. You can still save the other fields.</small>}
                             </div>
                           </div>
                           <div className="form-group">
@@ -1275,8 +1293,8 @@ export default function LittersPage({ toast, dismissAll }: Props) {
                             <textarea className="form-textarea" value={editLitterForm.notes || ''} onChange={e => setEditLitterForm(p => ({ ...p, notes: e.target.value }))} style={{ minHeight: 60 }} />
                           </div>
                           <div style={{ display: 'flex', gap: 8 }}>
-                            <button className="btn btn-primary btn-sm" onClick={() => handleSaveLitter(litter.id, litter)}>Save changes</button>
-                            <button className="btn btn-secondary btn-sm" onClick={() => setEditingLitter(null)}>Cancel</button>
+                            <button type="button" className="btn btn-primary btn-sm" disabled={savingLitter} onClick={() => handleSaveLitter(litter.id, litter)}>{savingLitter ? 'Saving…' : 'Save changes'}</button>
+                            <button type="button" className="btn btn-secondary btn-sm" disabled={savingLitter} onClick={() => setEditingLitter(null)}>Cancel</button>
                           </div>
                         </div>
                       </div>
@@ -1447,7 +1465,7 @@ export default function LittersPage({ toast, dismissAll }: Props) {
                                       <button className="btn btn-primary btn-sm" onClick={() => handleSavePuppy(puppy, litter)} disabled={isPuppyRestricted}>Save changes</button>
                                       <button className="btn btn-secondary btn-sm" onClick={() => setEditingPuppy(null)}>Cancel</button>
                                     </div>
-                                    <PuppyMediaManager puppy={puppy} disabled={isPuppyRestricted} toast={toast} onUpdated={updated => setDogs(prev => prev.map(d => d.id === puppy.id ? { ...d, ...updated } : d))} />
+                                    <PuppyMediaManager key={puppy.id + ':' + user?.uid} puppy={puppy} disabled={isPuppyRestricted} toast={toast} onUpdated={updated => setDogs(prev => prev.map(d => d.id === puppy.id ? { ...d, ...updated } : d))} />
                                   </div>
                                 )}
                               </div>
@@ -1686,7 +1704,7 @@ export default function LittersPage({ toast, dismissAll }: Props) {
 // page's own `dogs` state stays roughly in sync for that purpose, without
 // this component needing to manage two divergent sources of truth for
 // the same gallery.
-function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
+export function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
   puppy: Dog
   disabled: boolean
   toast: (msg: string, type?: ToastMessage['type']) => void
@@ -1698,8 +1716,9 @@ function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
   const [photos, setPhotos] = useState<SignedMediaItem[]>([])
   const [videos, setVideos] = useState<SignedMediaItem[]>([])
   const [alsoTimeline, setAlsoTimeline] = useState(false)
+  const [pendingTimeline, setPendingTimeline] = useState<string | null>(null)
   const [timelineNote, setTimelineNote] = useState('')
-  const [timelineDate, setTimelineDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [timelineDate, setTimelineDate] = useState(() => localNoteDate())
   const { user } = useAuth()
   const photoInputRef = useRef<HTMLInputElement>(null)
   const videoInputRef = useRef<HTMLInputElement>(null)
@@ -1729,7 +1748,36 @@ function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
     })
   }
 
+  async function attachToTimeline(base64: string) {
+    if (!user || auth.currentUser?.uid !== user.uid || !timelineNote.trim() || !timelineDate) return
+    setUploading('photo')
+    try {
+      await saveNoteWithPhoto(
+        postPrivateNotePhoto(() => user.getIdToken(), puppy.id, base64, 'image/jpeg'),
+        ref => {
+          if (auth.currentUser?.uid !== user.uid) throw Error('Account changed')
+          return addActivityNote(puppy.id, timelineNote.trim(), ref, timelineDate)
+        },
+      )
+      setPendingTimeline(null)
+      setAlsoTimeline(false)
+      setTimelineNote('')
+      setTimelineDate(localNoteDate())
+      toast('Photo saved to Showcase and timeline')
+    } catch (err) {
+      // Retry only an uncommitted upload. An uncertain note write must not
+      // automatically create a second note or a duplicate Showcase image.
+      const retry = err instanceof TimelinePhotoError
+      setPendingTimeline(retry ? base64 : null)
+      toast(retry
+        ? 'Showcase photo saved. Retry the timeline photo below.'
+        : 'Showcase photo saved. Check the timeline before adding another note.', 'info')
+    } finally { setUploading(null) }
+  }
+
   async function handleUpload(file: File, kind: 'photo' | 'video') {
+    if (disabled || uploading || !user || auth.currentUser?.uid !== user.uid) return
+    if (kind === 'photo' && alsoTimeline && (!timelineNote.trim() || !timelineDate || pendingTimeline)) return
     if (kind === 'video' && file.size > MAX_VIDEO_UPLOAD_BYTES) {
       toast(`This video is over ${Math.floor(MAX_VIDEO_UPLOAD_BYTES / (1024 * 1024))}MB — please trim or compress it before uploading`, 'error')
       return
@@ -1741,35 +1789,22 @@ function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
       if (kind === 'photo') {
         photoBase64 = (await prepareImageForUpload(file)).base64
       }
+      if (auth.currentUser?.uid !== user.uid) return
       const result = kind === 'photo'
         ? await uploadShowcaseMediaDirect(puppy.id, 'photo', photoBase64!, 'image/jpeg')
         : await uploadShowcaseMediaDirect(puppy.id, 'video', file, file.type || 'video/mp4')
+      if (auth.currentUser?.uid !== user.uid) return
       applyResult(result)
-      toast(`${kind === 'photo' ? 'Photo' : 'Video'} added`)
-
-      // Optionally mirror the photo onto the puppy's Timeline. Second
-      // upload (different storage), reuses base64. Never rolls back showcase.
-      if (kind === 'photo' && alsoTimeline && timelineNote.trim() && photoBase64) {
-        try {
-          const idToken = await user?.getIdToken()
-          let photoUrl: string | undefined
-          const up = await fetch('/api/upload?type=note', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-            body: JSON.stringify({ base64: photoBase64, mediaType: 'image/jpeg', dogId: puppy.id }),
-          })
-          if (up.ok) photoUrl = (await up.json()).fileUrl
-          await addActivityNote(puppy.id, timelineNote.trim(), photoUrl, timelineDate)
-          toast('Also added to timeline')
-          setAlsoTimeline(false)
-          setTimelineNote('')
-          setTimelineDate(new Date().toISOString().slice(0, 10))
-        } catch {
-          toast('Photo added to showcase, but timeline note failed — add it from the dog page', 'info')
-        }
+      if (kind === 'photo' && alsoTimeline && photoBase64) {
+        await attachToTimeline(photoBase64)
+      } else {
+        toast(`${kind === 'photo' ? 'Photo' : 'Video'} added`)
       }
     } catch (err) {
-      toast(err instanceof Error && err.message ? err.message : `Failed to upload ${kind}`, 'error')
+      const message = err instanceof Error ? err.message : ''
+      toast(/CapacitorUrlRequest|Load failed|Failed to fetch|https?:\/\//i.test(message)
+        ? 'Upload interrupted. Check your connection and try again.'
+        : message || `Failed to upload ${kind}`, 'error')
     } finally {
       setUploading(null)
     }
@@ -1840,7 +1875,7 @@ function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
       <MediaRow kind="photo" items={photos} />
       <div style={{ marginBottom: 8 }}>
         <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--mid)', cursor: 'pointer' }}>
-          <input type="checkbox" checked={alsoTimeline} disabled={disabled || uploading !== null} onChange={e => setAlsoTimeline(e.target.checked)} />
+          <input type="checkbox" checked={alsoTimeline} disabled={disabled || uploading !== null} onChange={e => { setAlsoTimeline(e.target.checked); setPendingTimeline(null) }} />
           Also add the next photo to this puppy's timeline
         </label>
         {alsoTimeline && (
@@ -1860,15 +1895,15 @@ function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
               disabled={disabled || uploading !== null}
               style={{ fontSize: 13, padding: 6, borderRadius: 6, border: '1px solid var(--line)', width: 'fit-content' }}
             />
-            {!timelineNote.trim() && (
-              <span style={{ fontSize: 11, color: 'var(--mid)' }}>Add a note — the photo goes to the timeline when you upload it.</span>
+            {(!timelineNote.trim() || !timelineDate) && (
+              <span style={{ fontSize: 13, color: 'var(--mid)' }}>Enter a note and date, or untick the box to save to Showcase only.</span>
             )}
           </div>
         )}
       </div>
       <input ref={photoInputRef} type="file" accept="image/*,.heic,.heif" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) handleUpload(f, 'photo'); e.target.value = '' }} />
-      <button type="button" className="btn btn-secondary btn-sm" disabled={disabled || uploading !== null} onClick={() => photoInputRef.current?.click()} style={{ marginBottom: 14 }}>
-        {uploading === 'photo' ? <span className="spinner" /> : '+ Add photo'}
+      <button type="button" className="btn btn-secondary btn-sm" disabled={disabled || uploading !== null || (alsoTimeline && (!timelineNote.trim() || !timelineDate))} onClick={() => pendingTimeline ? void attachToTimeline(pendingTimeline) : photoInputRef.current?.click()} style={{ marginBottom: 14 }}>
+        {uploading === 'photo' ? <span className="spinner" /> : pendingTimeline ? 'Retry timeline photo' : '+ Add photo'}
       </button>
 
       <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--mid)', marginBottom: 6 }}>Videos {videos.length > 0 && `(${videos.length})`}</div>
