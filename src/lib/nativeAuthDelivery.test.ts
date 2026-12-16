@@ -8,6 +8,7 @@ const verify = vi.hoisted(() => vi.fn())
 vi.mock('firebase/auth', () => ({ sendEmailVerification: verify }))
 
 function setup(platform = 'ios', runtime = platform) {
+  vi.stubEnv('PROD', true)
   vi.stubEnv('VITE_IDOGS_NATIVE_PLATFORM', platform)
   vi.stubEnv('VITE_IDOGS_NATIVE_MODE', 'production')
   vi.stubEnv('VITE_VERCEL_ENV', 'production')
@@ -29,7 +30,17 @@ it.each(['ios', 'android'])('limits %s to Auth and an HTTPS callback', async pla
   expect(verify).toHaveBeenCalledWith(user, { url: 'https://idogs.com.au/verify-email' })
   expect(verify).toHaveBeenCalledTimes(1)
 })
+it('accepts the native release build without Vercel web markers only for Auth', () => {
+  setup('android')
+  vi.stubEnv('VITE_VERCEL_ENV', undefined)
+  vi.stubEnv('VITE_VERCEL_TARGET_ENV', undefined)
+  expect(assertAuthDelivery()).toBe('https://idogs.com.au')
+  expect(() => assertClientDelivery()).toThrow(DeliveryDeniedError)
+  vi.stubEnv('PROD', false)
+  expect(assertAuthDelivery).toThrow(DeliveryDeniedError)
+})
 it.each([
+  ['VITE_IDOGS_QA','1'],
   ['VITE_IDOGS_NATIVE_MODE','qa'], ['VITE_IDOGS_NATIVE_MODE',''],
   ['VITE_VERCEL_ENV','preview'], ['VITE_VERCEL_ENV',''],
   ['VITE_VERCEL_TARGET_ENV','preview'], ['VITE_FIREBASE_PROJECT_ID','idogs-app-staging'],
