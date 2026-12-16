@@ -1,13 +1,12 @@
 import type { Litter } from '../types'
 
-// An activated litter's date is owned by the server quota ledger. Existing
-// litters may still have their name, mating date, due date or notes edited.
+// Only the clinical date is editable. Quota fields never enter this patch.
 export function litterEditPatch(litter: Litter, draft: Partial<Litter>): Partial<Litter> {
   const patch: Partial<Litter> = {}
   for (const field of ['name', 'matingSuspectedDate', 'expectedDueDate', 'notes'] as const) {
     const value = draft[field]
     if (value !== undefined && value !== (litter[field] ?? '')) patch[field] = value
   }
-  if (!litter.actualBirthDate && draft.actualBirthDate) patch.actualBirthDate = draft.actualBirthDate
+  if (draft.actualBirthDate && draft.actualBirthDate !== litter.actualBirthDate) patch.actualBirthDate = draft.actualBirthDate
   return patch
 }

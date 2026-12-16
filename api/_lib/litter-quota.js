@@ -27,7 +27,7 @@ export const LITTER_PLANNED_DUPLICATE_MESSAGE =
   'You already have a planned litter without a whelping date. Add its whelping date, or delete it, before starting another.'
 
 export const LITTER_DATE_LOCKED_MESSAGE =
-  'The whelping date is locked once set, to keep the litter allowance from being gamed by re-dating. Contact support to correct a genuine mistake.'
+  'A recorded birth date cannot be cleared. Refresh the litter and confirm the correction.'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const WINDOW_MS = 365 * DAY_MS
@@ -51,7 +51,11 @@ async function addLedgerQuery(tx, query, rows, newDate, excludeLitterId = null) 
   for (const doc of snap.docs) {
     const entry = doc.data()
     if (excludeLitterId && entry.litterId === excludeLitterId) continue
-    if (!isDatedWithin(entry.whelpingDate, newDate)) continue
+    // Keep expired rows as markers so a corrected live DOB cannot revive them.
+    if (!isDatedWithin(entry.whelpingDate, newDate)) {
+      if (entry.litterId && !rows.has(entry.litterId) && isDatedWithin(entry.whelpingDate, entry.whelpingDate)) rows.set(entry.litterId, null)
+      continue
+    }
     rows.set(ledgerKey(entry, doc.id), {
       litterId: entry.litterId || null,
       whelpingDate: entry.whelpingDate,
@@ -116,7 +120,7 @@ export async function litterUsageWithinRollingWindow(
     }
   }
 
-  const entries = [...rows.values()]
+  const entries = [...rows.values()].filter(Boolean)
   const includedUsed = entries.filter(entry => entry.quotaSource !== 'extra').length
   const extraUsed = entries.filter(entry => entry.quotaSource === 'extra').length
   return { entries, includedUsed, extraUsed, includedLimit: LITTER_INCLUDED_QUOTA }

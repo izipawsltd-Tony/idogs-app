@@ -1,16 +1,14 @@
 import { useEffect, useState } from 'react'
 import { auth } from '../../lib/firebase'
 
-// Private Timeline note photo. Requests a short-lived signed link for this
-// exact note on mount (never stored, never cached by the API), and shows
-// "unavailable" for legacy URL-only notes without ever opening that URL.
+// The API returns a short-lived link or a validated inline legacy image.
+// Never open a URL from the note directly.
 export default function NotePhoto({ noteId, hasPhotoRef, snapshotId }: { noteId: string; hasPhotoRef: boolean; snapshotId?: string }) {
   const [url, setUrl] = useState<string | null>(null)
-  const [failed, setFailed] = useState(!hasPhotoRef)
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     let active = true
-    setUrl(null); setFailed(!hasPhotoRef)
-    if (!hasPhotoRef) return () => { active = false }
+    setUrl(null); setFailed(false)
     ;(async () => {
       try {
         const user = auth.currentUser
@@ -22,6 +20,8 @@ export default function NotePhoto({ noteId, hasPhotoRef, snapshotId }: { noteId:
         })
         if (!res.ok) throw Error('Unavailable')
         const data = await res.json()
+        if (typeof data.url !== 'string' || (hasPhotoRef ? !data.url.startsWith('https://') :
+          !/^data:image\/(jpeg|png|webp);base64,/.test(data.url))) throw Error('Unavailable')
         if (active) setUrl(data.url)
       } catch { if (active) setFailed(true) }
     })()

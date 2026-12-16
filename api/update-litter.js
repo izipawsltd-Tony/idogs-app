@@ -94,10 +94,24 @@ async function handler(req, res) {
     const dobChanged = Object.prototype.hasOwnProperty.call(safePatch, 'actualBirthDate') &&
       safePatch.actualBirthDate !== previousActualBirthDate
 
-    // Once activated, the whelping date remains locked. This preserves the
-    // permanent quota ledger and prevents re-dating to evade the window.
-    if (dobChanged && previousActualBirthDate) {
+    const correcting = dobChanged && !!previousActualBirthDate
+    if (body.expectedBirthDate !== undefined && body.expectedBirthDate !== previousActualBirthDate) {
+      return { ok: false, status: 409, body: { error: 'Birth date changed. Refresh before editing.', reason: 'LITTER_DATE_CONFLICT' } }
+    }
+    if (correcting && (!safePatch.actualBirthDate || body.expectedBirthDate !== previousActualBirthDate)) {
       return { ok: false, status: 409, body: { error: LITTER_DATE_LOCKED_MESSAGE, reason: 'LITTER_DATE_LOCKED' } }
+    }
+    // Preserve the original allowance date atomically, including pre-ledger litters.
+    let preserveOriginal = false
+    if (correcting) {
+      const entries = await tx.get(db.collection('litterQuotaLedger').where('litterId', '==', litterId))
+      const valid = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+        Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d
+      if (!valid(previousActualBirthDate) ||
+          entries.docs.some(row => row.data().tenantId !== uid || !valid(row.data().whelpingDate))) {
+        return { ok: false, status: 409, body: { error: 'Please contact support to verify this litter record.' } }
+      }
+      preserveOriginal = entries.empty
     }
 
     if (dobChanged && hasPuppies && !safePatch.actualBirthDate) {
@@ -147,6 +161,10 @@ async function handler(req, res) {
       updatedPuppyCount = eligible.length
     }
 
+    if (preserveOriginal) {
+      writeLitterQuotaLedgerEntry(tx, db, { tenantId: uid, breederProfileId: litter.breederProfileId,
+        litterId, whelpingDate: previousActualBirthDate })
+    }
     if (quotaDecision?.credit) {
       consumeExtraLitterCredit(tx, quotaDecision.credit, { litterId, consumedAt: nowIso })
     }

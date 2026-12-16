@@ -81,7 +81,17 @@ export async function resolveNotePhotoAccess(deps, { uid, noteId, snapshotId }) 
   }
 
   const photoRef = note.photoRef
-  if (!isSafeId(photoRef)) return deny() // legacy URL-only note: unavailable
+  if (photoRef == null && isSafeId(note.createdBy) && typeof note.photoUrl === 'string' && deps.bucketName) {
+    // Only the original upload.js object format. Never sign a path sourced
+    // from an editable note, including objects that have since gone private.
+    const prefix = `https://storage.googleapis.com/${deps.bucketName}/dogs/${note.createdBy}/${note.dogId}/notes/`
+    if (!note.photoUrl.startsWith(prefix)) return deny()
+    const file = note.photoUrl.slice(prefix.length)
+    if (!/^\d{13}-[a-z0-9]{6}\.(?:jpe?g|png|webp)$/.test(file)) return deny()
+    if (boundaryMs !== null && Number(file.slice(0, 13)) > boundaryMs) return deny()
+    return { ok: true, legacy: prefix + file }
+  }
+  if (!isSafeId(photoRef)) return deny()
 
   const upload = await deps.getUpload(photoRef)
   if (!upload || upload.dogId !== note.dogId || upload.uploaderUid !== note.createdBy) return deny()

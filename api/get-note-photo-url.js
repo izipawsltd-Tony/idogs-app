@@ -23,9 +23,10 @@ if (!getApps().length) {
 
 const SNAPSHOT_COLLECTION = 'ownershipHistorySnapshots'
 
-function firestoreDeps(db) {
+function firestoreDeps(db, bucketName) {
   const data = async ref => { const s = await ref.get(); return s.exists ? s.data() : null }
   return {
+    bucketName,
     getDog: id => data(db.collection('dogs').doc(id)),
     getNote: id => data(db.collection('activityNotes').doc(id)),
     getUpload: id => data(db.collection(UPLOADS_COLLECTION).doc(id)),
@@ -59,8 +60,22 @@ export default async function handler(req, res) {
 
   const { noteId, snapshotId } = req.body && typeof req.body === 'object' ? req.body : {}
   try {
-    const access = await resolveNotePhotoAccess(firestoreDeps(getFirestore()), { uid, noteId, snapshotId: snapshotId ?? undefined })
+    const access = await resolveNotePhotoAccess(firestoreDeps(getFirestore(), bucketName), { uid, noteId, snapshotId: snapshotId ?? undefined })
     if (!access.ok) return res.status(access.status).json({ error: access.error })
+    if (access.legacy) {
+      // Anonymous read only, no bearer token, redirects, ACL changes or signing.
+      const image = await fetch(access.legacy, { redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(8000) })
+      const size = Number(image.headers.get('content-length'))
+      const mime = image.headers.get('content-type')
+      if (image.status !== 200 || !['image/jpeg','image/png','image/webp'].includes(mime) ||
+          image.headers.has('content-encoding') || !Number.isSafeInteger(size) || size <= 0 || size > 3 * 1024 * 1024) {
+        await image.body?.cancel()
+        return res.status(404).json({ error: 'Photo unavailable' })
+      }
+      const bytes = Buffer.from(await image.arrayBuffer())
+      if (bytes.length !== size) return res.status(404).json({ error: 'Photo unavailable' })
+      return res.status(200).json({ url: `data:${mime};base64,${bytes.toString('base64')}` })
+    }
     const bucket = getStorage().bucket(bucketName)
     const [exists] = await bucket.file(access.path).exists()
     if (!exists) return res.status(404).json({ error: 'Photo unavailable' })

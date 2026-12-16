@@ -661,6 +661,10 @@ export default function LittersPage({ toast, dismissAll }: Props) {
     if (savingLitter || !user || auth.currentUser?.uid !== user.uid) return
     const gen = showcaseGuard.currentGeneration()
     const patch = litterEditPatch(litter, editLitterForm)
+    if (litter.actualBirthDate && !editLitterForm.actualBirthDate) {
+      toast('Enter a corrected birth date. A recorded date cannot be cleared.', 'error')
+      return
+    }
     if (!Object.keys(patch).length) {
       setEditingLitter(null)
       return
@@ -669,6 +673,8 @@ export default function LittersPage({ toast, dismissAll }: Props) {
       toast('Actual birth date is not a valid past date', 'error')
       return
     }
+    if (patch.actualBirthDate && litter.actualBirthDate &&
+        !window.confirm(`Correct birth date from ${litter.actualBirthDate} to ${patch.actualBirthDate}? Eligible puppies still in your care will be updated. Your litter allowance and credits stay the same.`)) return
     setSavingLitter(true)
     try {
       // Codex round 4, Blocker 3: this now calls the trusted server
@@ -677,7 +683,9 @@ export default function LittersPage({ toast, dismissAll }: Props) {
       // The server re-decides, from fresh state, which puppies are
       // still safe to propagate the new birth date to (same eligibility
       // policy as litter deletion — still owned, no ownership history).
-      const { updatedPuppyCount } = await updateLitter(litterId, patch)
+      const { updatedPuppyCount } = patch.actualBirthDate
+        ? await updateLitter(litterId, patch, litter.actualBirthDate || '')
+        : await updateLitter(litterId, patch)
       if (!isShowcaseRequestCurrent(gen)) return
       setLitters(items => items.map(item => item.id === litterId ? { ...item, ...patch } : item))
       setEditingLitter(null)
@@ -1284,8 +1292,8 @@ export default function LittersPage({ toast, dismissAll }: Props) {
                             </div>
                             <div className="form-group">
                               <label className="form-label">Actual birth</label>
-                              <input className="form-input" type="date" aria-label="Actual birth" readOnly={!!litter.actualBirthDate} value={litter.actualBirthDate || editLitterForm.actualBirthDate || ''} onChange={e => setEditLitterForm(p => ({ ...p, actualBirthDate: e.target.value }))} />
-                              {litter.actualBirthDate && <small style={{ color: 'var(--mid)' }}>Birth date locked. Contact support to correct it. You can still save the other fields.</small>}
+                              <input className="form-input" type="date" aria-label="Actual birth" value={editLitterForm.actualBirthDate || ''} onChange={e => setEditLitterForm(p => ({ ...p, actualBirthDate: e.target.value }))} />
+                              {litter.actualBirthDate && <small style={{ color: 'var(--mid)' }}>Correcting this date updates eligible puppies and keeps your original litter allowance date.</small>}
                             </div>
                           </div>
                           <div className="form-group">

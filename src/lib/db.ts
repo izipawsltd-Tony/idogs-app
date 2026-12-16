@@ -1061,13 +1061,13 @@ export async function createLitter(data: CreateLitterInput): Promise<string> {
 // Returns how many still-owned, history-free puppies had their DOB
 // propagated (0 when actualBirthDate wasn't part of this patch, or
 // didn't actually change).
-export async function updateLitter(id: string, data: Partial<Litter>): Promise<{ updatedPuppyCount: number }> {
+export async function updateLitter(id: string, data: Partial<Litter>, expectedBirthDate?: string): Promise<{ updatedPuppyCount: number }> {
   if (!auth.currentUser) throw new Error('Not signed in')
   const idToken = await auth.currentUser.getIdToken()
   const res = await fetch('/api/update-litter', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-    body: JSON.stringify({ litterId: id, patch: data }),
+    body: JSON.stringify({ litterId: id, patch: data, expectedBirthDate }),
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))

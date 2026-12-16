@@ -1,4 +1,4 @@
-import { vi, it, expect, beforeEach } from 'vitest'
+import { vi, it, expect, beforeEach, afterEach } from 'vitest'
 import upload from '../api/upload.js'
 import view from '../api/get-note-photo-url.js'
 
@@ -27,6 +27,29 @@ vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => ({
 }) }))
 const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
 const data = { dogId: 'puppy', privateNoteBase64: pixel }
+afterEach(() => vi.unstubAllGlobals())
+it('recovers only a canonical, still public legacy image without signing it', async () => {
+  const bytes = Buffer.from(pixel, 'base64')
+  const get = vi.fn().mockResolvedValueOnce(new Response(bytes, { headers: {
+    'Content-Type': 'image/png', 'Content-Length': String(bytes.length)
+  } })).mockResolvedValueOnce(new Response(null,{status:403}))
+  vi.stubGlobal('fetch',get)
+  const photoUrl = 'https://storage.googleapis.com/demo.invalid/dogs/owner/puppy/notes/1700000000000-abc123.png'
+  const note = { dogId:'puppy', createdBy:'owner', photoUrl }
+  state.rows.activityNotes = { one:note }
+  const read = uid => post(view,{noteId:'one'},uid)
+  expect((await read('former')).code).toBe(404)
+  for (const url of [photoUrl+'?x',photoUrl.replace('/owner/','/other/'),photoUrl.replace('/puppy/','/dog/'),photoUrl.replace('demo.invalid','other.invalid'),photoUrl.replace('notes/','notes/../')]) {
+    note.photoUrl = url
+    expect((await read('owner')).code).toBe(404)
+  }
+  expect(get).not.toHaveBeenCalled()
+  note.photoUrl = photoUrl
+  expect(await read('owner')).toEqual({code:200,cache:'private, no-store',payload:{url:'data:image/png;base64,'+pixel}})
+  expect(get).toHaveBeenCalledWith(photoUrl,expect.objectContaining({credentials:'omit',redirect:'error'}))
+  expect((await read('owner')).code).toBe(404)
+  expect(state.sign).not.toHaveBeenCalled()
+})
 function post(handler, body, uid = 'owner', query = { type: 'note' }) {
   const headers = uid ? { authorization: 'Bearer ' + uid } : {}
   const res = {
