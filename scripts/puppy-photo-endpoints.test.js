@@ -79,6 +79,8 @@ it('binds a private upload, signs only for the owner and denies a duplicated att
 it('rejects old clients, wrong destinations and invalid IDs before storage', async () => {
   expect((await post(upload, { dogId: 'puppy', base64: pixel })).code).toBe(426)
   expect((await post(upload, data, 'owner', {})).code).toBe(400)
+  expect((await post(upload, { ...data, privateProfileBase64: pixel })).code).toBe(400)
+  expect((await post(upload, { ...data, base64: pixel })).code).toBe(400)
   expect((await post(upload, { ...data, dogId: 'a/b/c' })).code).toBe(400)
   expect(state.save).not.toHaveBeenCalled()
 })

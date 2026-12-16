@@ -26,11 +26,16 @@ for (const flow of mailFlows) it('gates ' + flow + ' at final transport', async 
   expect(send).toHaveBeenCalledTimes(1)
   expect(send.mock.calls[0][1].redirect).toBe('error')
 })
-it('routes the nine Resend modules through the only transport', () => {
+it('routes active modules through the only transport and keeps Survey paused', () => {
   for (const name of ['_lib/showcase-notification','_lib/welcome-user','send-email','send-finance-document',
     'send-reminders','super-admin/_password-reset','super-admin/_verification-email','super-admin/account-deletions','survey']) {
     const src = readFileSync('api/' + name + '.js', 'utf8')
     expect(src).not.toContain('api.resend.com')
+    if (name === 'survey') {
+      expect(src).toContain("code: 'SURVEY_PAUSED'")
+      expect(src).not.toMatch(/sendResend\(|surveyDelivery\(/)
+      continue
+    }
     expect(src).toMatch(/sendResend\(|surveyDelivery\(/)
   }
   const cron = readFileSync('api/send-reminders.js','utf8')

@@ -39,7 +39,7 @@ function verifier(projectId) {
 
 // Firestore validates the same Firebase token and enforces the fixture session
 // cutoff in rules. No Admin Firestore client, writes, storage, or URL input.
-async function records(ctx, token, uid, snapshot) {
+async function records(ctx, token, uid, snapshot, run) {
   const name = snapshot ? 'ownershipHistorySnapshots' : 'auditLogs'
   const field = snapshot ? 'fromOwnerId' : 'tenantId'
   const prefix = 'projects/' + ctx.projectId + '/databases/(default)/documents'
@@ -48,7 +48,10 @@ async function records(ctx, token, uid, snapshot) {
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify({ structuredQuery: {
       from: [{ collectionId: name }], limit: 4,
-      where: { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: { stringValue: uid } } },
+      where: { compositeFilter: { op: 'AND', filters: [
+        { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: { stringValue: uid } } },
+        { fieldFilter: { field: { fieldPath: 'sec97Run' }, op: 'EQUAL', value: { stringValue: run } } },
+      ] } },
     } }),
   })
   if (!result.ok) throw new Error('Read denied')
@@ -63,7 +66,7 @@ async function records(ctx, token, uid, snapshot) {
     const dogId = f.dogId.stringValue
     const at = f[snapshot ? 'transferredAt' : 'createdAt'].timestampValue
     if (row.error || d.name !== prefix + '/' + name + '/' + id || !/^sec97-[a-z0-9-]{1,48}$/.test(id) ||
-        f[field].stringValue !== uid || !dogs.includes(dogId) || !Number.isFinite(Date.parse(at))) throw new Error('Invalid fixture')
+        f.sec97Run?.stringValue !== run || f[field].stringValue !== uid || !dogs.includes(dogId) || !Number.isFinite(Date.parse(at))) throw new Error('Invalid fixture')
     const data = snapshot
       ? { fromOwnerId: uid, dogId, dog: { name: dogId }, transferredAt: at }
       : { tenantId: uid, dogId, action: f.action?.stringValue === 'dog_transferred' ? 'dog_transferred' : '', createdAt: at }
@@ -88,12 +91,12 @@ export async function readKeyless(req, res) {
     claim = await verifier(ctx.projectId).verifyIdToken(token)
   } catch { return fail(401) }
   const uid = claim.uid
-  if (!users.includes(uid) || claim.sec97qa !== true || claim.email_verified !== true ||
+  if (typeof claim.sec97Run !== 'string' || !claim.sec97Run.trim() || !users.includes(uid) || claim.sec97qa !== true || claim.email_verified !== true ||
       claim.aud !== ctx.projectId || claim.iss !== 'https://securetoken.google.com/' + ctx.projectId ||
       claim.firebase?.sign_in_provider !== 'password') return fail(403)
   try {
-    const snapshots = await records(ctx, token, uid, true)
-    const ownAudit = await records(ctx, token, uid, false)
+    const snapshots = await records(ctx, token, uid, true, claim.sec97Run)
+    const ownAudit = await records(ctx, token, uid, false, claim.sec97Run)
     const result = historyResult({ snapshots, ownAudit, uid, action, dogId })
     return res.status(result.status).json(result.body)
   } catch { return fail(503) }

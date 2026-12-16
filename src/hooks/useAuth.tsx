@@ -78,6 +78,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   async function signup({ email, password, firstName, lastName, kennelName, role, state, breederNumber, marketingOptIn = false, termsAccepted = false }: SignupFormData) {
+    // Avoid creating an account when verification is known to be unavailable.
+    assertClientDelivery()
     const { user: newUser } = await createUserWithEmailAndPassword(auth, email, password)
     try {
       await updateProfile(newUser, { displayName: `${firstName} ${lastName}`.trim() })

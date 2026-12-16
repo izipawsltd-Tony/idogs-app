@@ -419,8 +419,14 @@ describe('boundaries', () => {
     expect(showcase).not.toMatch(/profilePhoto/)
     expect(code('api/showcase-public.js')).toMatch(/publishedPhotoIds/)
   })
-  test('Timeline note-photo deny stays in place and no Showcase media path is reused for profile photos', () => {
-    expect(code('api/upload.js')).toMatch(/PRIVATE_NOTE_PHOTO_UNAVAILABLE/)
+  test('Timeline requires private writes and no Showcase media path is reused for profile photos', () => {
+    const upload = code('api/upload.js')
+    expect(upload).toContain('await createPrivateNotePhoto(')
+    expect(upload).toContain('res.status(426)')
+    expect(upload).not.toMatch(/makePublic|publicRead/)
+    expect(code('src/components/ui/PhotoUpload.tsx')).toContain('JSON.stringify({ privateProfileBase64: base64, mediaType, dogId })')
+    const signup = code('src/hooks/useAuth.tsx').split('async function signup(')[1]
+    expect(signup).toMatch(/assertClientDelivery\(\)\s+const .*await createUserWithEmailAndPassword/)
     expect(code('api/_lib/public-media-delivery.js')).not.toMatch(/showcase|puppies\/|litters\//i)
   })
   test('only the two intended mutation points create objects; delivery endpoints never write or sign arbitrary client paths', () => {

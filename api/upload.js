@@ -98,8 +98,13 @@ export default async function handler(req, res) {
   if (uploadType !== 'note' && privateNoteBase64 !== undefined) {
     return res.status(400).json({ error: 'Invalid photo destination' })
   }
-  const base64 = uploadType === 'note' ? privateNoteBase64 : req.body?.base64
-  if (typeof base64 !== 'string' || !base64 || !dogId || (uploadType === 'note' && !isSafeId(dogId))) {
+  const privateProfile = req.body?.privateProfileBase64
+  if ((uploadType === 'note' && privateProfile !== undefined) ||
+      (req.body?.base64 !== undefined && (privateNoteBase64 !== undefined || privateProfile !== undefined))) {
+    return res.status(400).json({ error: 'Ambiguous image request' })
+  }
+  const base64 = uploadType === 'note' ? privateNoteBase64 : privateProfile ?? req.body?.base64
+  if (typeof base64 !== 'string' || !base64 || !dogId || !isSafeId(dogId)) {
     return res.status(400).json({ error: 'Missing required fields' })
   }
 

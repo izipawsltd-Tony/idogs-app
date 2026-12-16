@@ -32,7 +32,7 @@ export async function host(token,verifier){
   const git=(...args)=>execFileSync('git',['--no-optional-locks',...args],{
     cwd:new URL('../',import.meta.url),encoding:'utf8',windowsHide:true}).trim()
   must(git('rev-parse','HEAD')===evidence.sha&&git('rev-parse','HEAD^{tree}')===evidence.tree&&
-    git('branch','--show-current')==='codex/hosted-supervisor-07'&&!git('status','--porcelain'))
+    git('branch','--show-current')==='codex/release-qa-05'&&!git('status','--porcelain'))
   const agent=new AuthAgent(mark)
   const app=initializeApp({projectId:project,httpAgent:agent,credential:{
     async getAccessToken(){return {access_token:token,expires_in:900}}

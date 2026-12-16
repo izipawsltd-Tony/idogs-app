@@ -26,7 +26,7 @@ export default function PhotoUpload({ dogId, currentPhoto, onUpload, toast }: Pr
       const res = await fetch('/api/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-        body: JSON.stringify({ base64, mediaType, dogId }),
+        body: JSON.stringify({ privateProfileBase64: base64, mediaType, dogId }),
       })
 
       if (!res.ok) throw new Error('Upload failed')

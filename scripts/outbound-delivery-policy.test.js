@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('firebase-admin/app', () => ({ getApps: () => [{}], initializeApp: vi.fn(), cert: vi.fn() }))
+vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => ({}) }))
 vi.mock('firebase-admin/auth', () => ({ getAuth: () => ({ verifyIdToken: async () => ({ uid: 'u' }) }) }))
 import { outboundDeliveryPolicy, assertOutboundDelivery } from '../api/_lib/outbound-delivery-policy.js'
 import { sendClickSendSms } from '../api/_lib/clicksend-sms.js'
@@ -15,7 +16,10 @@ function stubContext(env) {
   for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value)
   // vi.stubEnv('', ...) leaves empty strings; remove keys that must be truly absent.
   for (const key of ['VERCEL_ENV', 'VERCEL_TARGET_ENV', 'FIREBASE_PROJECT_ID', 'APP_URL']) if (!(key in env)) delete process.env[key]
-  vi.stubEnv('CRON_SECRET', 'synthetic-cron'); vi.stubEnv('RESEND_API_KEY', 'synthetic-not-a-key')
+  vi.stubEnv('CRON_SECRET', 'synthetic-cron'); vi.stubEnv('RESEND_API_KEY', 're_synthetic_test_only')
+  vi.stubEnv('IDOGS_MAIL_MODE','test')
+  vi.stubEnv('IDOGS_MAIL_TEST_TO','qa@example.invalid')
+  vi.stubEnv('IDOGS_MAIL_FLOWS','cron')
   vi.stubEnv('SMS_SENDING_ENABLED', 'true'); vi.stubEnv('SMS_PROVIDER', 'clicksend'); vi.stubEnv('SMS_SENDER_ID', 'iDogs')
   vi.stubEnv('SMS_PROVIDER_ACCOUNT_VERIFIED', 'true'); vi.stubEnv('CLICKSEND_USERNAME', 'synthetic'); vi.stubEnv('CLICKSEND_API_KEY', 'synthetic-secret')
 }
@@ -63,7 +67,7 @@ describe('direct handlers make zero provider calls when denied', () => {
     stubContext(env)
     const email = await call(emailHandler, emailRequest), sms = await call(smsHandler, smsRequest)
     expect(email.status).toBe(503); expect(sms.status).toBe(503)
-    expect(email.body.sent).toBe(false); expect(fetch).not.toHaveBeenCalled()
+    expect(email.body.success).toBe(false); expect(fetch).not.toHaveBeenCalled()
   })
   it('the SMS transport itself refuses a denied context before the network', async () => {
     const f = vi.fn()
