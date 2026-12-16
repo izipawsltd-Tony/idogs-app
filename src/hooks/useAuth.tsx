@@ -14,7 +14,7 @@ import { welcomeUser } from '../lib/welcomeUser'
 import { signupAcquisition } from '../lib/acquisition'
 import { sendInitialVerification, rememberVerificationDelivery } from '../lib/signupVerification'
 import { auth } from '../lib/firebaseApp'
-import { assertClientDelivery } from '../lib/outboundDeliveryPolicy'
+import { assertAuthDelivery } from '../lib/nativeAuthDelivery'
 
 // Firestore (lib/db) is loaded on demand: a signed-out visitor on the public
 // landing/signup pages never needs it, and it is the largest SDK in the app.
@@ -79,7 +79,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function signup({ email, password, firstName, lastName, kennelName, role, state, breederNumber, marketingOptIn = false, termsAccepted = false }: SignupFormData) {
     // Avoid creating an account when verification is known to be unavailable.
-    assertClientDelivery()
+    assertAuthDelivery()
     const { user: newUser } = await createUserWithEmailAndPassword(auth, email, password)
     try {
       await updateProfile(newUser, { displayName: `${firstName} ${lastName}`.trim() })
@@ -167,7 +167,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   async function resetPassword(email: string) {
-    assertClientDelivery()
+    assertAuthDelivery()
     await sendPasswordResetEmail(auth, email)
   }
 
@@ -186,7 +186,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function resendVerificationEmail() {
     if (!auth.currentUser) return
-    assertClientDelivery()
+    assertAuthDelivery()
     await sendEmailVerification(auth.currentUser)
     rememberVerificationDelivery(auth.currentUser.uid, 'sent')
   }

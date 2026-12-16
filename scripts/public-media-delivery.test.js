@@ -426,7 +426,7 @@ describe('boundaries', () => {
     expect(upload).not.toMatch(/makePublic|publicRead/)
     expect(code('src/components/ui/PhotoUpload.tsx')).toContain('JSON.stringify({ privateProfileBase64: base64, mediaType, dogId })')
     const signup = code('src/hooks/useAuth.tsx').split('async function signup(')[1]
-    expect(signup).toMatch(/assertClientDelivery\(\)\s+const .*await createUserWithEmailAndPassword/)
+    expect(signup).toMatch(/assertAuthDelivery\(\)\s+const .*await createUserWithEmailAndPassword/)
     expect(code('api/_lib/public-media-delivery.js')).not.toMatch(/showcase|puppies\/|litters\//i)
   })
   test('only the two intended mutation points create objects; delivery endpoints never write or sign arbitrary client paths', () => {

@@ -145,6 +145,14 @@ export function createSendEmailHandler(deps) {
   return async (req,res) => {
     const fail = status => res.status(status).json({ success: false, error: 'Email unavailable' })
     if (req.method !== 'POST') return fail(405)
+    // Missing credentials must not disclose whether this target can send.
+    // Leave credential verification and the delivery controls in place.
+    const cron = req.headers?.['x-cron-secret']
+    const bearer = req.headers?.authorization
+    if (cron !== undefined) {
+      if (bearer !== undefined || typeof cron !== 'string' ||
+          !cron.trim() || !checkCronAuth(req).authorized) return fail(401)
+    } else if (typeof bearer !== 'string' || !/^Bearer \S+$/.test(bearer)) return fail(401)
     if (!outboundDeliveryPolicy().allowed || !/^re_[A-Za-z0-9_-]{12,}$/.test(process.env.RESEND_API_KEY || '')) return fail(503)
     try {
       const { status, uid, email, key, surveyId } = await resolve(req, deps)

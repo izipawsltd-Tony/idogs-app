@@ -7,7 +7,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { trackCompletedRegistration } from '../../lib/metaPixel'
 import { phoneSignInErrorCode, phoneSignInErrorMessage } from '../../lib/phoneSignInError'
 import SignupConsent from './SignupConsent'
-import { assertClientDelivery } from '../../lib/outboundDeliveryPolicy'
+import { assertAuthDelivery } from '../../lib/nativeAuthDelivery'
 
 export default function PasswordlessSignIn({ next, signup = false, phoneOnly = false, onBusyChange }: { next: string; signup?: boolean; phoneOnly?: boolean; onBusyChange?: (busy: boolean) => void }) {
   const navigate = useNavigate(), { finishQuickSignIn } = useAuth()
@@ -26,12 +26,12 @@ export default function PasswordlessSignIn({ next, signup = false, phoneOnly = f
       if (phoneOnly && !agreed) throw new Error('Please agree to the Terms & Conditions before continuing.')
       if (phoneOnly && signup && !name.trim()) throw new Error('Please enter a user name.')
       if (method === 'email') {
-        assertClientDelivery()
+        const authOrigin = assertAuthDelivery()
         if (!options.emailLink) throw new Error('Email link sign-in is not available yet. Please use Google or your existing password.')
         const flow = crypto.randomUUID(), key = PENDING_SIGNIN_PREFIX + flow
         // Store contact details locally, never in the emailed URL.
         try { localStorage.setItem(key, JSON.stringify({ email: email.trim(), name: name.trim(), marketingOptIn: marketing, createdAt: Date.now() })) } catch { /* Other-device completion asks for email again. */ }
-        await sendSignInLinkToEmail(auth, email.trim(), { url: emailReturnUrl(location.origin, next, flow), handleCodeInApp: true })
+        await sendSignInLinkToEmail(auth, email.trim(), { url: emailReturnUrl(authOrigin, next, flow), handleCodeInApp: true })
         setSent(true); setCooldown(60)
       } else if (confirmation.current || completed.current) {
         const result = completed.current || await confirmation.current!.confirm(code)
@@ -41,7 +41,7 @@ export default function PasswordlessSignIn({ next, signup = false, phoneOnly = f
         if (isNew) await trackCompletedRegistration()
         navigate(next, { replace: true })
       } else {
-        assertClientDelivery()
+        assertAuthDelivery()
         if (!options.phone) throw new Error('Phone sign-in is not available yet. Please use email or Google.')
         const number = normalizeSigninPhone(phone)
         if (options.phoneTestOnly && number !== '+16505553434') throw new Error('Mobile sign-in is limited to the supplied test number on this QA site. Please use email and password to try your own account.')
