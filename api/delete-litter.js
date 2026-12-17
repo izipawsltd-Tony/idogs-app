@@ -113,13 +113,13 @@ async function handler(req, res) {
 
     const puppyIds = litter.puppyIds || []
     const forwardSnaps = await Promise.all(puppyIds.map(id => tx.get(db.collection('dogs').doc(id))))
-    const forwardFetched = forwardSnaps.filter(s => s.exists).map(s => ({ id: s.id, ...s.data() }))
+    const forwardFetched = forwardSnaps.filter(s => s.exists).map(s => ({ ...s.data(), id: s.id }))
 
     // Reverse direction: any dog whose OWN litterId points here,
     // regardless of whether it was ever added to puppyIds. Single-field
     // equality where() — no composite index required.
     const reverseQuerySnap = await tx.get(db.collection('dogs').where('litterId', '==', litterId))
-    const reverseFetched = reverseQuerySnap.docs.map(d => ({ id: d.id, ...d.data() }))
+    const reverseFetched = reverseQuerySnap.docs.map(d => ({ ...d.data(), id: d.id }))
 
     const { confirmed, reverseOnly, ambiguousCount } = resolveLitterMembership(litterId, forwardFetched, reverseFetched)
     const { eligible, preserved } = partitionConfirmedMembers(confirmed, uid)

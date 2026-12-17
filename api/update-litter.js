@@ -155,7 +155,8 @@ async function handler(req, res) {
     let eligiblePuppies = []
     if (dobChanged && safePatch.actualBirthDate && hasPuppies) {
       const candidateSnaps = await Promise.all(puppyIds.map(id => tx.get(db.collection('dogs').doc(id))))
-      const fetched = candidateSnaps.filter(s => s.exists).map(s => ({ id: s.id, ...s.data() }))
+      // A legacy field named id cannot redirect a write to another dog.
+      const fetched = candidateSnaps.filter(s => s.exists).map(s => ({ ...s.data(), id: s.id }))
       const { eligible } = partitionLitterCandidatesServer(litterId, fetched, uid)
       eligiblePuppies = eligible
       updatedPuppyCount = eligible.length

@@ -24,15 +24,16 @@ export async function host(token,verifier){
   must(typeof verifier==='function')
   const evidence=Object.freeze({...await verifier()})
   gate(evidence)
-  must(evidence.approval==='RELEASE-CLOSE-12'&&evidence.recoveryVerified===true&&
+  must(evidence.approval==='RELEASE-READY-13'&&evidence.recoveryVerified===true&&
     evidence.zeroCostVerified===true&&evidence.outboundDisabled===true&&
     typeof evidence.supervisorId==='string'&&/^[a-f0-9]{24}$/.test(evidence.supervisorId))
   const mark=evidence.supervisorId
   const git=(...args)=>execFileSync('git',['--no-optional-locks',...args],{
     cwd:new URL('../',import.meta.url),encoding:'utf8',windowsHide:true}).trim()
   must(git('rev-parse','HEAD')===evidence.sha&&git('rev-parse','HEAD^{tree}')===evidence.tree&&
-    git('branch','--show-current')==='codex/qa12-hosted'&&!git('status','--porcelain'))
-  must(git('diff','--no-renames','--name-only','952adfdbed06651adc563443b07fab8c213ebac5','HEAD')==='qa/host07.mjs')
+    git('branch','--show-current')==='codex/release-ready-13'&&!git('status','--porcelain'))
+  must(git('diff','--no-renames','--name-only','47e23a1b274f5d16ead3e0137b78dd18be48350e','HEAD').split(/\r?\n/).join('|')===
+    'api/delete-litter.js|api/update-litter.js|qa/host07.mjs|qa/litter13.mjs')
   const source=readFileSync(new URL('./sec97-keyless.rules',import.meta.url),'utf8')+'\n// sec97 '+mark+'\n'
   gate(evidence)
   const net=network(token,mark,source)
