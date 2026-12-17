@@ -6,6 +6,7 @@ import { auth } from '../../lib/firebase'
 export default function NotePhoto({ noteId, hasPhotoRef, snapshotId }: { noteId: string; hasPhotoRef: boolean; snapshotId?: string }) {
   const [url, setUrl] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let active = true
     setUrl(null); setFailed(false)
@@ -26,9 +27,15 @@ export default function NotePhoto({ noteId, hasPhotoRef, snapshotId }: { noteId:
       } catch { if (active) setFailed(true) }
     })()
     return () => { active = false }
-  }, [noteId, hasPhotoRef, snapshotId])
+  }, [noteId, hasPhotoRef, snapshotId, attempt])
 
-  if (failed) return <div role="status" style={{ fontSize: 13, color: 'var(--mid)', marginBottom: 10 }}>Photo unavailable</div>
+  if (failed) return <div role="status" style={{ fontSize: 13, color: 'var(--mid)', marginBottom: 10 }}>
+    Photo unavailable. <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
+      setUrl(null)
+      setFailed(false)
+      setAttempt(n => n + 1)
+    }}>Retry photo</button>
+  </div>
   if (!url) return <div role="status" style={{ fontSize: 13, color: 'var(--mid)', marginBottom: 10 }}>Loading photo…</div>
   return <img src={url} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)}
     style={{ width: '100%', maxHeight: 320, objectFit: 'contain', background: 'var(--sand)', borderRadius: 8, marginBottom: 10 }} />

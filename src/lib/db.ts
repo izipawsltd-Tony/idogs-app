@@ -1304,6 +1304,7 @@ export async function uploadShowcaseMedia(dogId: string, base64: string, kind: '
 // immediately decode it again).
 export async function uploadShowcaseMediaDirect(dogId: string, kind: 'photo' | 'video', fileOrBase64: Blob | string, contentType: string, purpose: 'gallery' | 'puppy-update' = 'gallery'): Promise<{ mediaId: string; photos: SignedMediaItem[]; videos: SignedMediaItem[] }> {
   if (!auth.currentUser) throw new Error('Not signed in')
+  const uploader = auth.currentUser.uid
   const idToken = await auth.currentUser.getIdToken()
 
   // Computed BEFORE the request call so its real byte length (sizeBytes)
@@ -1322,22 +1323,40 @@ export async function uploadShowcaseMediaDirect(dogId: string, kind: 'photo' | '
     throw new Error(err.error || `Upload request failed (${requestRes.status})`)
   }
   const { mediaId, uploadUrl, requiredHeaders } = await requestRes.json()
+  if (!mediaId || typeof mediaId !== 'string' || auth.currentUser?.uid !== uploader) throw new Error('Upload cancelled')
 
   const putRes = await fetch(uploadUrl, { method: 'PUT', headers: requiredHeaders, body })
   if (!putRes.ok) {
     throw new Error(`Upload failed (${putRes.status}) — please try again`)
   }
 
-  const confirmRes = await fetch('/api/confirm-showcase-media-upload', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-    body: JSON.stringify({ mediaId }),
-  })
-  if (!confirmRes.ok) {
-    const err = await confirmRes.json().catch(() => ({}))
-    throw new Error(err.error || `Upload confirmation failed (${confirmRes.status})`)
+  if (auth.currentUser?.uid !== uploader) throw new Error('Account changed')
+  let uncertain = true
+  try {
+    const confirmRes = await fetch('/api/confirm-showcase-media-upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({ mediaId }),
+    })
+    if (!confirmRes.ok) {
+      const err = await confirmRes.json().catch(() => ({}))
+      uncertain = confirmRes.status >= 500 || err.reason === 'ALREADY_CONFIRMED'
+      throw new Error(err.error || `Upload confirmation failed (${confirmRes.status})`)
+    }
+    const result = await confirmRes.json()
+    if (result.mediaId !== mediaId || !Array.isArray(result.photos) || !Array.isArray(result.videos)) {
+      throw new Error('Unexpected upload confirmation')
+    }
+    return result
+  } catch (err) {
+    // Confirmation commits before signing the response. A lost response
+    // must never trigger another PUT or mirror a different gallery item.
+    if (!uncertain || purpose !== 'gallery' || kind !== 'photo' || auth.currentUser?.uid !== uploader) throw err
+    const gallery = await getShowcaseMediaUrls(dogId).catch(() => null)
+    if (auth.currentUser?.uid !== uploader) throw new Error('Account changed')
+    if (gallery?.photos.some(item => item.id === mediaId)) return { ...gallery, mediaId }
+    throw new Error('Could not confirm this photo. Reopen Showcase and check before uploading again.')
   }
-  return confirmRes.json()
 }
 
 // Slice 2: reorders and/or deletes items in a puppy's photo/video

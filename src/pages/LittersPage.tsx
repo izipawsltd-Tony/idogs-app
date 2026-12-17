@@ -212,7 +212,8 @@ export default function LittersPage({ toast, dismissAll }: Props) {
   const [assignBuyerErrors, setAssignBuyerErrors] = useState<Record<string, string>>({})
 
   // Edit litter state
-  const [editingLitter, setEditingLitter] = useState<string | null>(null)
+  // Compare with the record the breeder opened, even if the list refreshes.
+  const [editingLitter, setEditingLitter] = useState<Litter | null>(null)
   const [editLitterForm, setEditLitterForm] = useState<Partial<Litter>>({})
 
   // Edit puppy state
@@ -658,10 +659,15 @@ export default function LittersPage({ toast, dismissAll }: Props) {
     }
   }
 
-  async function handleSaveLitter(litterId: string, litter: Litter) {
-    if (savingLitter || !user || auth.currentUser?.uid !== user.uid) return
+  async function handleSaveLitter(litterId: string, current: Litter) {
+    const litter = editingLitter
+    if (savingLitter || !user || auth.currentUser?.uid !== user.uid || !litter || litter.id !== litterId) return
     const gen = showcaseGuard.currentGeneration()
     const patch = litterEditPatch(litter, editLitterForm)
+    if (patch.actualBirthDate && (current.actualBirthDate || '') !== (litter.actualBirthDate || '')) {
+      toast('Birth date changed. Cancel and reopen the litter to review the latest date.', 'error')
+      return
+    }
     if (litter.actualBirthDate && !editLitterForm.actualBirthDate) {
       toast('Enter a corrected birth date. A recorded date cannot be cleared.', 'error')
       return
@@ -1223,7 +1229,7 @@ export default function LittersPage({ toast, dismissAll }: Props) {
             const dam = dogs.find(d => d.id === litter.damId)
             const puppyDogs = dogs.filter(d => litter.puppyIds?.includes(d.id))
             const isExpanded = expandedLitter === litter.id
-            const isEditingThisLitter = editingLitter === litter.id
+            const isEditingThisLitter = editingLitter?.id === litter.id
 
             return (
               <div key={litter.id} className="card litter-card" style={{ padding: 0, overflow: 'hidden' }}>
@@ -1251,8 +1257,9 @@ export default function LittersPage({ toast, dismissAll }: Props) {
                     >🗑️</button>
                     <button
                       className="btn btn-secondary btn-sm"
+                      disabled={savingLitter}
                       onClick={() => {
-                        setEditingLitter(litter.id)
+                        setEditingLitter(litter)
                         setEditLitterForm({
                           name: litter.name,
                           matingSuspectedDate: litter.matingSuspectedDate || '',
@@ -1278,7 +1285,7 @@ export default function LittersPage({ toast, dismissAll }: Props) {
                     {isEditingThisLitter ? (
                       <div style={{ padding: '16px 20px', background: 'var(--sand)' }}>
                         <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--dark)', marginBottom: 14 }}>Edit litter</div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        <fieldset disabled={savingLitter} style={{ display: 'flex', flexDirection: 'column', gap: 12, border: 0, margin: 0, padding: 0, minWidth: 0 }}>
                           <div className="form-group">
                             <label className="form-label">Litter name</label>
                             <input className="form-input" value={editLitterForm.name || ''} onChange={e => setEditLitterForm(p => ({ ...p, name: e.target.value }))} />
@@ -1306,7 +1313,7 @@ export default function LittersPage({ toast, dismissAll }: Props) {
                             <button type="button" className="btn btn-primary btn-sm" disabled={savingLitter} onClick={() => handleSaveLitter(litter.id, litter)}>{savingLitter ? 'Saving…' : 'Save changes'}</button>
                             <button type="button" className="btn btn-secondary btn-sm" disabled={savingLitter} onClick={() => setEditingLitter(null)}>Cancel</button>
                           </div>
-                        </div>
+                        </fieldset>
                       </div>
                     ) : (
                       /* Litter details */
@@ -1735,6 +1742,8 @@ export function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
   const [videos, setVideos] = useState<SignedMediaItem[]>([])
   const [alsoTimeline, setAlsoTimeline] = useState(false)
   const [pendingTimeline, setPendingTimeline] = useState<string | null>(null)
+  const mediaBusy = disabled || uploading !== null || busyId !== null
+  const inFlight = useRef(false)
   const [timelineNote, setTimelineNote] = useState('')
   const [timelineDate, setTimelineDate] = useState(() => localNoteDate())
   const { user } = useAuth()
@@ -1793,13 +1802,21 @@ export function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
     } finally { setUploading(null) }
   }
 
+  async function retryTimelinePhoto() {
+    if (mediaBusy || inFlight.current || !pendingTimeline) return
+    inFlight.current = true
+    try { await attachToTimeline(pendingTimeline) }
+    finally { inFlight.current = false }
+  }
+
   async function handleUpload(file: File, kind: 'photo' | 'video') {
-    if (disabled || uploading || !user || auth.currentUser?.uid !== user.uid) return
+    if (mediaBusy || inFlight.current || !user || auth.currentUser?.uid !== user.uid) return
     if (kind === 'photo' && alsoTimeline && (!timelineNote.trim() || !timelineDate || pendingTimeline)) return
     if (kind === 'video' && file.size > MAX_VIDEO_UPLOAD_BYTES) {
       toast(`This video is over ${Math.floor(MAX_VIDEO_UPLOAD_BYTES / (1024 * 1024))}MB — please trim or compress it before uploading`, 'error')
       return
     }
+    inFlight.current = true
     setUploading(kind)
     try {
       // Compress the photo ONCE; reuse the base64 for showcase + timeline.
@@ -1824,12 +1841,13 @@ export function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
         ? 'Upload interrupted. Check your connection and try again.'
         : message || `Failed to upload ${kind}`, 'error')
     } finally {
+      inFlight.current = false
       setUploading(null)
     }
   }
 
   async function handleReorder(kind: 'photo' | 'video', current: SignedMediaItem[], fromIndex: number, toIndex: number) {
-    if (toIndex < 0 || toIndex >= current.length) return
+    if (mediaBusy || inFlight.current || toIndex < 0 || toIndex >= current.length) return
     const next = [...current]
     const [moved] = next.splice(fromIndex, 1)
     next.splice(toIndex, 0, moved)
@@ -1845,6 +1863,7 @@ export function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
   }
 
   async function handleDelete(kind: 'photo' | 'video', current: SignedMediaItem[], id: string) {
+    if (mediaBusy || inFlight.current) return
     if (!window.confirm(`Remove this ${kind}? This cannot be undone.`)) return
     setBusyId(id)
     try {
@@ -1870,12 +1889,12 @@ export function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
             )}
             {i === 0 && <span style={{ position: 'absolute', top: 2, left: 2, fontSize: 9, fontWeight: 700, background: 'var(--brand-600)', color: '#fff', padding: '1px 4px', borderRadius: 4 }}>COVER</span>}
             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2 }}>
-              <button type="button" disabled={disabled || i === 0 || busyId !== null} onClick={() => handleReorder(kind, items, i, i - 1)} style={{ fontSize: 10, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--mid)' }}>◀</button>
-              <button type="button" disabled={disabled || busyId !== null} onClick={() => handleDelete(kind, items, item.id)} style={{ fontSize: 10, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)' }}>✕</button>
-              <button type="button" disabled={disabled || i === items.length - 1 || busyId !== null} onClick={() => handleReorder(kind, items, i, i + 1)} style={{ fontSize: 10, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--mid)' }}>▶</button>
+              <button type="button" disabled={mediaBusy || i === 0} onClick={() => handleReorder(kind, items, i, i - 1)} style={{ fontSize: 10, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--mid)' }}>◀</button>
+              <button type="button" disabled={mediaBusy} onClick={() => handleDelete(kind, items, item.id)} style={{ fontSize: 10, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)' }}>✕</button>
+              <button type="button" disabled={mediaBusy || i === items.length - 1} onClick={() => handleReorder(kind, items, i, i + 1)} style={{ fontSize: 10, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--mid)' }}>▶</button>
             </div>
             {kind === 'photo' && i > 0 && (
-              <button type="button" disabled={disabled || busyId !== null} onClick={() => handleReorder(kind, items, i, 0)} title="Set as cover photo" style={{ width: '100%', marginTop: 2, fontSize: 9, background: 'none', border: '1px solid var(--border)', borderRadius: 4, cursor: 'pointer', color: 'var(--mid)', padding: '1px 0' }}>★ Set cover</button>
+              <button type="button" disabled={mediaBusy} onClick={() => handleReorder(kind, items, i, 0)} title="Set as cover photo" style={{ width: '100%', marginTop: 2, fontSize: 9, background: 'none', border: '1px solid var(--border)', borderRadius: 4, cursor: 'pointer', color: 'var(--mid)', padding: '1px 0' }}>★ Set cover</button>
             )}
           </div>
         ))}
@@ -1893,7 +1912,11 @@ export function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
       <MediaRow kind="photo" items={photos} />
       <div style={{ marginBottom: 8 }}>
         <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--mid)', cursor: 'pointer' }}>
-          <input type="checkbox" checked={alsoTimeline} disabled={disabled || uploading !== null} onChange={e => { setAlsoTimeline(e.target.checked); setPendingTimeline(null) }} />
+          <input type="checkbox" checked={alsoTimeline} disabled={mediaBusy} onChange={e => {
+            if (pendingTimeline && !e.target.checked && !window.confirm('Keep the Showcase photo and discard the pending timeline photo?')) return
+            setAlsoTimeline(e.target.checked)
+            setPendingTimeline(null)
+          }} />
           Also add the next photo to this puppy's timeline
         </label>
         {alsoTimeline && (
@@ -1903,14 +1926,14 @@ export function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
               onChange={e => setTimelineNote(e.target.value)}
               placeholder="Timeline note (required) — e.g. First day exploring the garden"
               rows={2}
-              disabled={disabled || uploading !== null}
+              disabled={mediaBusy}
               style={{ fontSize: 13, padding: 6, borderRadius: 6, border: '1px solid var(--line)', resize: 'vertical' }}
             />
             <input
               type="date"
               value={timelineDate}
               onChange={e => setTimelineDate(e.target.value)}
-              disabled={disabled || uploading !== null}
+              disabled={mediaBusy}
               style={{ fontSize: 13, padding: 6, borderRadius: 6, border: '1px solid var(--line)', width: 'fit-content' }}
             />
             {(!timelineNote.trim() || !timelineDate) && (
@@ -1920,14 +1943,14 @@ export function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
         )}
       </div>
       <input ref={photoInputRef} type="file" accept="image/*,.heic,.heif" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) handleUpload(f, 'photo'); e.target.value = '' }} />
-      <button type="button" className="btn btn-secondary btn-sm" disabled={disabled || uploading !== null || (alsoTimeline && (!timelineNote.trim() || !timelineDate))} onClick={() => pendingTimeline ? void attachToTimeline(pendingTimeline) : photoInputRef.current?.click()} style={{ marginBottom: 14 }}>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={mediaBusy || (alsoTimeline && (!timelineNote.trim() || !timelineDate))} onClick={() => pendingTimeline ? void retryTimelinePhoto() : photoInputRef.current?.click()} style={{ marginBottom: 14 }}>
         {uploading === 'photo' ? <span className="spinner" /> : pendingTimeline ? 'Retry timeline photo' : '+ Add photo'}
       </button>
 
       <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--mid)', marginBottom: 6 }}>Videos {videos.length > 0 && `(${videos.length})`}</div>
       <MediaRow kind="video" items={videos} />
       <input ref={videoInputRef} type="file" accept="video/mp4,video/quicktime,video/webm" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) handleUpload(f, 'video'); e.target.value = '' }} />
-      <button type="button" className="btn btn-secondary btn-sm" disabled={disabled || uploading !== null} onClick={() => videoInputRef.current?.click()}>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={mediaBusy} onClick={() => videoInputRef.current?.click()}>
         {uploading === 'video' ? <span className="spinner" /> : '+ Add video'}
       </button>
     </div>

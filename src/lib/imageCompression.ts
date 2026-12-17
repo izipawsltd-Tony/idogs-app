@@ -91,6 +91,10 @@ export class ImageCompressionError extends Error {
   }
 }
 
+class BrowserDecodeError extends ImageCompressionError {
+  constructor() { super('UNREADABLE', 'This image could not be read — it may be corrupt or an unsupported format') }
+}
+
 export function readFileAsBase64(file: File | Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -117,11 +121,22 @@ function resizeAndEncodeJpeg(
     else { width = Math.round(width * maxDimension / height); height = maxDimension }
   }
   const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  canvas.getContext('2d')!.drawImage(source, 0, 0, width, height)
-  const dataUrl = canvas.toDataURL('image/jpeg', quality)
-  return { base64: dataUrl.split(',')[1], mediaType: 'image/jpeg' }
+  try {
+    canvas.width = Math.max(1, width)
+    canvas.height = Math.max(1, height)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error()
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
+    const dataUrl = canvas.toDataURL('image/jpeg', quality)
+    const prefix = 'data:image/jpeg;base64,'
+    if (!dataUrl.startsWith(prefix) || dataUrl.length === prefix.length) throw new Error()
+    return { base64: dataUrl.slice(prefix.length), mediaType: 'image/jpeg' }
+  } catch {
+    throw new ImageCompressionError('UNREADABLE', 'Could not prepare this image. Try a smaller photo.')
+  } finally {
+    // Release the backing store before the next photo, especially in WKWebView.
+    canvas.width = canvas.height = 0
+  }
 }
 
 // Generalized version of PhotoUpload.tsx's resizeImage() — same
@@ -137,18 +152,26 @@ export function compressImageFile(file: File | Blob, maxDimension = MAX_GALLERY_
     // browser — fail after 10s instead of leaving the caller stuck
     // forever with no feedback.
     const timeout = setTimeout(() => {
+      img.onload = img.onerror = null
       URL.revokeObjectURL(url)
       reject(new ImageCompressionError('TIMEOUT', 'This image could not be processed — it may be an unsupported format'))
     }, 10000)
     img.onload = () => {
       clearTimeout(timeout)
       URL.revokeObjectURL(url)
-      resolve(resizeAndEncodeJpeg(img, img.width, img.height, maxDimension, quality))
+      try {
+        const width = img.naturalWidth || img.width
+        const height = img.naturalHeight || img.height
+        if (!width || !height || (typeof File !== 'undefined' && file instanceof File && isHeicFile(file) && !validateHeicDecodeDimensions(width, height).ok)) {
+          throw new ImageCompressionError('UNREADABLE', 'Invalid or oversized image')
+        }
+        resolve(resizeAndEncodeJpeg(img, width, height, maxDimension, quality))
+      } catch (err) { reject(err) }
     }
     img.onerror = () => {
       clearTimeout(timeout)
       URL.revokeObjectURL(url)
-      reject(new ImageCompressionError('UNREADABLE', 'This image could not be read — it may be corrupt or an unsupported format'))
+      reject(new BrowserDecodeError())
     }
     img.src = url
   })
@@ -264,8 +287,17 @@ async function decodeHeicToCanvas(file: File): Promise<{ canvas: HTMLCanvasEleme
 // isn't duplicated a third time.
 export async function prepareImageForUpload(file: File): Promise<{ base64: string; mediaType: string }> {
   if (isHeicFile(file)) {
+    // On iOS try WebKit first. Avoid a full RGBA buffer plus a full-size
+    // source canvas for camera photos when the device can decode directly.
+    if (typeof document !== 'undefined' && document.documentElement?.dataset?.idogsNativePlatform === 'ios') {
+      try { return await compressImageFile(file) }
+      catch (err) {
+        if (!(err instanceof BrowserDecodeError)) throw err
+      }
+    }
     const { canvas, width, height } = await decodeHeicToCanvas(file)
-    return resizeAndEncodeJpeg(canvas, width, height, MAX_GALLERY_DIMENSION, JPEG_QUALITY)
+    try { return resizeAndEncodeJpeg(canvas, width, height, MAX_GALLERY_DIMENSION, JPEG_QUALITY) }
+    finally { canvas.width = canvas.height = 0 }
   }
   return compressImageFile(file)
 }

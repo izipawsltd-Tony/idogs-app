@@ -5,7 +5,7 @@ import { QrDocumentManager, QrDocumentSharingSummary, QrDocumentShareCheckbox, Q
 import PuppyUpdatesManager from '../components/ui/PuppyUpdatesManager'
 import PuppyUpdateFeed from '../components/ui/PuppyUpdateFeed'
 import { puppyUpdates, type PuppyUpdate, puppyShareUrl } from '../lib/puppyUpdates'
-import { useEffect, useRef, useCallback, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useCallback, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { useAuth } from '../hooks/useAuth'
@@ -207,6 +207,11 @@ export default function DogDetailPage({ toast }: Props) {
   const scanCountGuard = useRequestGuard(`${user?.uid || ''}:${dogId || ''}`)
   const remindersGuard = useRequestGuard(`${user?.uid || ''}:${dogId || ''}`)
   const timelineGuard = useRequestGuard(`${user?.uid || ''}:${dogId || ''}`)
+  const visibleTimeline = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    visibleTimeline.current = historicalSnapshot ? null : `${user?.uid}:${dogId}`
+    return () => { visibleTimeline.current = null }
+  }, [user?.uid, dogId, historicalSnapshot])
 
   function visibleToFormerOwner(createdAt: unknown): boolean {
     if (!dog || !user?.uid) return true
@@ -491,9 +496,19 @@ export default function DogDetailPage({ toast }: Props) {
 
 
   async function handleNoteChanged() {
-    if (!dogId) return
-    const n = await getActivityNotes(dogId)
-    setNotes(n)
+    if (!dogId || !dog || !user || historicalSnapshot || auth.currentUser?.uid !== user.uid ||
+        visibleTimeline.current !== `${user.uid}:${dogId}`) return
+    const req = timelineGuard.beginRequest()
+    try {
+      const n = await getActivityNotes(dogId, user.uid, dog)
+      if (!req.isCurrent()) return
+      setNotes(n)
+      setNotesError(false)
+    } catch (err) {
+      if (!req.isCurrent()) return
+      setNotesError(true)
+      throw err
+    }
   }
 
   async function handleDelete() {
