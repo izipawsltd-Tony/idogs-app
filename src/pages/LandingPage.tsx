@@ -5,6 +5,7 @@ import { fetchPublishedLandingMedia, type LandingSlotId, type PublishedLandingMe
 import { PLUS_MONTHLY_PRICE_AUD, LITTER_QUOTA_PLUS_ROLLING_12_MONTHS, EXTRA_LITTER_PRICE_AUD } from '../lib/pricingCopy'
 import PlusPromotion, { usePlusPromotion } from '../components/ui/PlusPromotion'
 import { LaunchCountdownLine, useOfferStatus } from '../components/billing/LaunchOfferCard'
+import BreederCheck from '../components/landing/BreederCheck'
 
 // ── iDogs Landing Page V2 (STAGING ONLY) ─────────────────────────
 // Ported from the approved design-review package:
@@ -153,6 +154,12 @@ export default function LandingPage() {
             <span className="trust-item"><span className="tick">✓</span> Start free</span>
           </div>
         </div>
+
+        <section className="block alt" id="check-breeder">
+          <div className="wrap">
+            <BreederCheck />
+          </div>
+        </section>
 
         <section className="block" id="features">
           <div className="wrap">
@@ -391,6 +398,7 @@ export default function LandingPage() {
                 </div>
                 <div className="foot-col">
                   <h5>Legal</h5>
+                  <Link to="/puppy-scam-guide">Puppy scam guide</Link>
                   <Link to="/privacy">Privacy Policy</Link>
                   <Link to="/terms">Terms of Use</Link>
                   <a href="mailto:hello@idogs.com.au">Contact: hello@idogs.com.au</a>

@@ -31,6 +31,7 @@ const AdminAuditPage = lazy(() => import('../pages/AdminAuditPage'))
 const LandingMediaAdminPage = lazy(() => import('../pages/LandingMediaAdminPage'))
 const TermsPage = lazy(() => import('../pages/TermsPage'))
 const PrivacyPage = lazy(() => import('../pages/PrivacyPage'))
+const PuppyScamGuidePage = lazy(() => import('../pages/PuppyScamGuidePage'))
 const PassportPublicPage = lazy(() => import('../pages/PassportPublicPage'))
 const ShowcasePublicPage = lazy(() => import('../pages/ShowcasePublicPage'))
 const ForgotPasswordPage = lazy(() => import('../pages/ForgotPasswordPage'))
@@ -128,6 +129,7 @@ export default function App() {
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/survey" element={<SurveyPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/puppy-scam-guide" element={<PuppyScamGuidePage />} />
         <Route path="/verify-email" element={<VerifyEmailPage toast={toast} />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
 
