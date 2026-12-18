@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { fetchPublishedLandingMedia, type LandingSlotId, type PublishedLandingMedia } from '../lib/landingMedia'
 import { PLUS_MONTHLY_PRICE_AUD, LITTER_QUOTA_PLUS_ROLLING_12_MONTHS, EXTRA_LITTER_PRICE_AUD } from '../lib/pricingCopy'
 import PlusPromotion, { usePlusPromotion } from '../components/ui/PlusPromotion'
 import { LaunchCountdownLine, useOfferStatus } from '../components/billing/LaunchOfferCard'
-import BreederCheck from '../components/landing/BreederCheck'
+const BreederCheckTab = lazy(() => import('../components/landing/BreederCheckTab'))
 
 // ── iDogs Landing Page V2 (STAGING ONLY) ─────────────────────────
 // Ported from the approved design-review package:
@@ -42,7 +42,10 @@ const FAST_LANDING_MEDIA: Partial<Record<LandingSlotId, { localSrc: string; publ
   },
 }
 
-export default function LandingPage() {
+// view 'breeder-check' is the Breeder Check tab (/breeder-check): same header,
+// footer and styles as the home page, with the checker + guide as its content.
+export default function LandingPage({ view = 'home' }: { view?: 'home' | 'breeder-check' } = {}) {
+  const hp = view === 'home' ? '' : '/'
   const promotionDateActive = usePlusPromotion()
   // Launch campaign (1 year of Plus free, 100 places): the single headline offer while
   // it runs; the A$0 subscription promotion stays available in Pricing.
@@ -55,8 +58,8 @@ export default function LandingPage() {
   const pageContentRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!loading && user) navigate('/app/dashboard')
-  }, [user, loading])
+    if (view === 'home' && !loading && user) navigate('/app/dashboard')
+  }, [user, loading, view])
 
   // Background must be inert + non-scrollable while the mobile menu is
   // open — mirrors the approved prototype's makeOverlay() behaviour
@@ -82,14 +85,15 @@ export default function LandingPage() {
       <div ref={pageContentRef} id="lv2-page-content">
         <header className="nav">
           <div className="nav-inner wrap">
-            <a href="#top" className="brand-logo" aria-label="iDogs home">
+            <a href={view === 'home' ? '#top' : '/'} className="brand-logo" aria-label="iDogs home">
               <img src="/03_idogs_reversed_white_transparent.png" alt="iDogs" style={{ width: 125, height: 'auto' }} />
             </a>
             <nav className="nav-links" aria-label="Primary">
-              <a href="#features">Features</a>
-              <a href="#for-owners">For Owners</a>
-              <a href="#for-breeders">For Breeders</a>
-              <a href="#pricing">Pricing</a>
+              <a href={`${hp}#features`}>Features</a>
+              <a href={`${hp}#for-owners`}>For Owners</a>
+              <a href={`${hp}#for-breeders`}>For Breeders</a>
+              <a href={`${hp}#pricing`}>Pricing</a>
+              <Link to="/breeder-check" aria-current={view === 'breeder-check' ? 'page' : undefined}>Breeder Check</Link>
             </nav>
             <div className="nav-right">
               <Link className="nav-login" to="/login">Log In</Link>
@@ -106,6 +110,9 @@ export default function LandingPage() {
         </header>
 
         <main>
+        {view === 'breeder-check' ? (
+          <Suspense fallback={<div style={{ minHeight: '70vh' }} />}><BreederCheckTab /></Suspense>
+        ) : (<>
         <section className="hero" id="top">
           <div className="wrap hero-grid">
             <div>
@@ -154,12 +161,6 @@ export default function LandingPage() {
             <span className="trust-item"><span className="tick">✓</span> Start free</span>
           </div>
         </div>
-
-        <section className="block alt" id="check-breeder">
-          <div className="wrap">
-            <BreederCheck />
-          </div>
-        </section>
 
         <section className="block" id="features">
           <div className="wrap">
@@ -374,6 +375,7 @@ export default function LandingPage() {
             <Link className="btn btn-primary" to="/signup">Start Free</Link>
           </div>
         </section>
+        </>)}
         </main>
 
         <footer>
@@ -386,10 +388,11 @@ export default function LandingPage() {
               <div className="foot-cols">
                 <div className="foot-col">
                   <h5>Product</h5>
-                  <a href="#features">Features</a>
-                  <a href="#for-owners">For Owners</a>
-                  <a href="#for-breeders">For Breeders</a>
-                  <a href="#pricing">Pricing</a>
+                  <a href={`${hp}#features`}>Features</a>
+                  <a href={`${hp}#for-owners`}>For Owners</a>
+                  <a href={`${hp}#for-breeders`}>For Breeders</a>
+                  <a href={`${hp}#pricing`}>Pricing</a>
+                  <Link to="/breeder-check">Breeder Check</Link>
                 </div>
                 <div className="foot-col">
                   <h5>Account</h5>
@@ -398,7 +401,6 @@ export default function LandingPage() {
                 </div>
                 <div className="foot-col">
                   <h5>Legal</h5>
-                  <Link to="/puppy-scam-guide">Puppy scam guide</Link>
                   <Link to="/privacy">Privacy Policy</Link>
                   <Link to="/terms">Terms of Use</Link>
                   <a href="mailto:hello@idogs.com.au">Contact: hello@idogs.com.au</a>
@@ -415,7 +417,7 @@ export default function LandingPage() {
         </div>
       </div>
 
-      {menuOpen && <MobileMenu onClose={() => setMenuOpen(false)} />}
+      {menuOpen && <MobileMenu hp={hp} onClose={() => setMenuOpen(false)} />}
     </div>
   )
 }
@@ -428,7 +430,7 @@ export default function LandingPage() {
 // hamburger button, since that's what was just clicked), closeRef gets
 // initial focus, Tab/Shift+Tab wraps within the panel's own focusable
 // elements, Escape closes, and focus returns to the opener on unmount.
-function MobileMenu({ onClose }: { onClose: () => void }) {
+function MobileMenu({ onClose, hp = '' }: { onClose: () => void; hp?: string }) {
   const panelRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const openerRef = useRef<HTMLElement | null>(document.activeElement instanceof HTMLElement ? document.activeElement : null)
@@ -466,10 +468,11 @@ function MobileMenu({ onClose }: { onClose: () => void }) {
           <img src="/03_idogs_reversed_white_transparent.png" alt="iDogs" style={{ width: 104.2, height: 'auto' }} />
           <button ref={closeRef} className="m-close" aria-label="Close menu" onClick={onClose}>✕</button>
         </div>
-        <a href="#features" onClick={onClose}>Features</a>
-        <a href="#for-owners" onClick={onClose}>For Owners</a>
-        <a href="#for-breeders" onClick={onClose}>For Breeders</a>
-        <a href="#pricing" onClick={onClose}>Pricing</a>
+        <a href={`${hp}#features`} onClick={onClose}>Features</a>
+        <a href={`${hp}#for-owners`} onClick={onClose}>For Owners</a>
+        <a href={`${hp}#for-breeders`} onClick={onClose}>For Breeders</a>
+        <a href={`${hp}#pricing`} onClick={onClose}>Pricing</a>
+        <Link to="/breeder-check" onClick={onClose}>Breeder Check</Link>
         <Link to="/login" style={{ border: 'none' }} onClick={onClose}>Log In</Link>
         <Link className="btn btn-primary" to="/signup" onClick={onClose}>Start Free</Link>
       </div>
@@ -635,7 +638,7 @@ const LV2_CSS = `
   .lv2-page .brand-logo { display:inline-flex; align-items:center; }
   .lv2-page .nav-links { display:flex; gap:24px; align-items:center; font-size:14px; }
   .lv2-page .nav-links a { text-decoration:none; color:var(--on-forest-soft); }
-  .lv2-page .nav-links a:hover, .lv2-page .nav-links a:focus-visible { color:var(--on-forest); }
+  .lv2-page .nav-links a:hover, .lv2-page .nav-links a:focus-visible, .lv2-page .nav-links a[aria-current=page] { color:var(--on-forest); }
   .lv2-page .nav-right { display:flex; align-items:center; gap:14px; }
   .lv2-page .nav-login { text-decoration:none; color:var(--on-forest-soft); font-size:14px; display:inline-flex; align-items:center; min-height:44px; padding:0 6px; }
   .lv2-page .nav-login:hover { color:var(--on-forest); }

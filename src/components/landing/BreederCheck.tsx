@@ -58,7 +58,7 @@ function Result({ result }: { result: CheckResult }) {
   )
 }
 
-export default function BreederCheck({ guideLink = true }: { guideLink?: boolean }) {
+export default function BreederCheck({ guideLink = true, signupHref = '/signup' }: { guideLink?: boolean; signupHref?: string }) {
   const [text, setText] = useState('')
   const [state, setState] = useState<AuState | ''>('')
   const [result, setResult] = useState<CheckResult | null>(null)
@@ -80,7 +80,7 @@ export default function BreederCheck({ guideLink = true }: { guideLink?: boolean
               <li key={s}><b>{s}</b><span>{STATE_REGISTERS[s].formatHint}</span></li>
             ))}
           </ul>
-          {guideLink && <p className="bc-small"><a href="/puppy-scam-guide">Read the puppy scam guide and checklist</a></p>}
+          {guideLink && <p className="bc-small"><a href="/breeder-check#guide">Read the puppy scam guide and checklist</a></p>}
         </div>
         <form className="bc-card" onSubmit={submit} aria-label="Check a breeder number">
           <label htmlFor="bc-text">Breeder number or puppy ad text</label>
@@ -93,6 +93,12 @@ export default function BreederCheck({ guideLink = true }: { guideLink?: boolean
           <button type="submit" className="bc-go">Check this breeder</button>
           <p className="bc-small">Nothing you paste is stored. The check happens on the government’s own site. iDogs is not affiliated with any government agency.</p>
           <div aria-live="polite">{result && <Result result={result} />}</div>
+          {result && (
+            <div className="bc-next">
+              <strong>Next: work through the scam checklist below.</strong> When your puppy comes home, keep its microchip, vaccination and vet records in iDogs, free for up to two dogs.
+              <a className="bc-btn bc-btn-alt" href={signupHref}>Start a free puppy record</a>
+            </div>
+          )}
         </form>
       </div>
     </div>
@@ -121,5 +127,7 @@ const CSS = `
 .bc-hit ol{margin:8px 0 0;padding-left:20px}
 .bc-warn{border-color:#B3261E;background:#FDECEB}
 .bc-btn{display:inline-flex;align-items:center;min-height:44px;margin-top:10px;padding:0 16px;border-radius:10px;background:var(--bc-forest);color:#fff;font-weight:700;text-decoration:none}
+.bc-next{margin-top:14px;padding:14px;border-radius:8px;background:#FDF3DC;font-size:15px}
+.bc-btn-alt{background:var(--bc-brass);color:var(--bc-forest)}
 .bc :focus-visible{outline:3px solid var(--bc-brass);outline-offset:2px}
 `

@@ -1,0 +1,10 @@
+# iDogs
+
+> iDogs (idogs.com.au) is an Australian digital record for every dog: identity, microchip, vaccinations, health records and documents in one place, for dog owners and breeders. Free for up to two dogs.
+
+## Guides
+- [Breeder Check: avoid puppy scams and find a good breeder in Australia](https://idogs.com.au/breeder-check): how to check a breeder's registration number in SA (DACO), NSW (BIN), VIC (source number) and QLD (supply number), puppy scam warning signs, how to find a good breeder, a checklist and FAQ.
+
+## Product
+- [Home](https://idogs.com.au/): features and pricing
+- [Privacy Policy](https://idogs.com.au/privacy)

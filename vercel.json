@@ -43,6 +43,10 @@
   ],
   "rewrites": [
     {
+      "source": "/breeder-check",
+      "destination": "/breeder-check.html"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/"
     }

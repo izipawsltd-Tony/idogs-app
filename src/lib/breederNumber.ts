@@ -143,16 +143,3 @@ export function checkBreederText(text: string, pickedState: AuState | '' = ''): 
   if (state && state in NO_PUBLIC_REGISTER) return { kind: 'no-register', state: state as keyof typeof NO_PUBLIC_REGISTER, microchip }
   return { kind: 'unknown', microchip }
 }
-
-export const PUPPY_SCAM_CHECKLIST: Array<{ title: string; detail: string }> = [
-  { title: 'Breeder number checked on the official register', detail: 'The name and suburb on the register match the seller.' },
-  { title: 'Microchip number shown in the ad', detail: 'Most states require it before a puppy is advertised or sold.' },
-  { title: 'Seen the puppy with its mother', detail: 'In person, or on a live video call you started, not pre-recorded clips.' },
-  { title: 'Price is normal for the breed', detail: 'A price far below other ads is the most common scam sign.' },
-  { title: 'No pressure to pay today', detail: 'Scammers invent other buyers or “last puppy” deadlines.' },
-  { title: 'No gift cards, crypto or transfers to a stranger', detail: 'Use a traceable payment, and never pay a deposit before you have verified the breeder.' },
-  { title: 'No surprise fees for transport, crates or insurance', detail: 'Fake pet transport companies add fees after the first payment.' },
-  { title: 'Photos are not copied from elsewhere', detail: 'Run a reverse image search on the ad photos.' },
-  { title: 'Vet check, vaccination record and contract offered', detail: 'Ask for them in writing before you pay.' },
-  { title: 'Seller answers questions and gives a real address', detail: 'Refusing a visit or a call is a warning sign.' },
-]
