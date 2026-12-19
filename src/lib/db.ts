@@ -1,3 +1,4 @@
+import { resolveSavedOrder } from './resolveSavedOrder'
 import {
   collection, doc, getDoc, getDocFromServer, getDocs, addDoc, updateDoc, deleteDoc,
   query, where, serverTimestamp, setDoc, Timestamp, deleteField, runTransaction
@@ -1364,9 +1365,10 @@ export async function uploadShowcaseMediaDirect(dogId: string, kind: 'photo' | '
 // = cover), never Storage paths or URLs. Never a way to add a new item
 // (see api/update-showcase-media.js — it only ever accepts a
 // subset/reorder of what's already there).
-export async function updateShowcaseMediaOrder(dogId: string, kind: 'photo' | 'video', order: string[], expectedOrder: string[], removeId?: string): Promise<{ photos: SignedMediaItem[]; videos: SignedMediaItem[] }> {
-  if (!auth.currentUser) throw new Error('Not signed in')
-  const idToken = await auth.currentUser.getIdToken()
+export async function updateShowcaseMediaOrder(dogId: string, kind: 'photo' | 'video', order: string[], expectedOrder: string[], removeId?: string): Promise<SignedMediaItem[]> {
+  const owner = auth.currentUser
+  if (!owner) throw new Error('Not signed in')
+  const idToken = await owner.getIdToken()
   const res = await fetch('/api/update-showcase-media', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
@@ -1376,7 +1378,14 @@ export async function updateShowcaseMediaOrder(dogId: string, kind: 'photo' | 'v
     const err = await res.json().catch(() => ({}))
     throw new Error(err.error || `Update failed (${res.status})`)
   }
-  return res.json()
+  const key = kind === 'photo' ? 'photos' : 'videos'
+  const saved = await res.json().catch(() => null)
+  const items = await resolveSavedOrder<SignedMediaItem>(order, saved?.[key], async () => {
+    if (auth.currentUser !== owner) throw new Error('Session changed')
+    return (await getShowcaseMediaUrls(dogId))[key]
+  })
+  if (auth.currentUser !== owner) throw new Error('Session changed. Reopen the gallery.')
+  return items
 }
 
 // Tony live-staging finding: a legacy litter puppy restricted BEFORE
