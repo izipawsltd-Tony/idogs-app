@@ -1853,7 +1853,7 @@ export function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
     next.splice(toIndex, 0, moved)
     setBusyId(current[fromIndex].id)
     try {
-      const result = await updateShowcaseMediaOrder(puppy.id, kind, next.map(item => item.id))
+      const result = await updateShowcaseMediaOrder(puppy.id, kind, next.map(item => item.id), current.map(item => item.id))
       applyResult(result)
     } catch (err) {
       toast(err instanceof Error && err.message ? err.message : 'Failed to reorder', 'error')
@@ -1867,7 +1867,7 @@ export function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
     if (!window.confirm(`Remove this ${kind}? This cannot be undone.`)) return
     setBusyId(id)
     try {
-      const result = await updateShowcaseMediaOrder(puppy.id, kind, current.filter(item => item.id !== id).map(item => item.id))
+      const result = await updateShowcaseMediaOrder(puppy.id, kind, current.filter(item => item.id !== id).map(item => item.id), current.map(item => item.id), id)
       applyResult(result)
       toast(`${kind === 'photo' ? 'Photo' : 'Video'} removed`)
     } catch (err) {

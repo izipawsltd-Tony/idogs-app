@@ -24,7 +24,8 @@ export function context(e, host) {
     return { projectId: demo, origin: 'http://127.0.0.1:8080' }
   if (e.SEC97_KEYLESS !== 'igv1' || e.VERCEL !== '1' || e.VERCEL_PROJECT_ID !== puppy ||
       e.FIREBASE_PROJECT_ID !== qa || !host || host !== e.VERCEL_URL ||
-      !/^idogs-puppy-journey-qa-[a-z0-9-]+\.vercel\.app$/.test(host) ||
+      (!/^idogs-puppy-journey-qa-[a-z0-9-]+\.vercel\.app$/.test(host) &&
+       !/^idogs-puppy-journey-[a-z0-9]{9}-izipawsltd-tonys-projects\.vercel\.app$/.test(host)) ||
       Object.keys(e).some(k => /EMULATOR/.test(k))) return null
   return { projectId: qa, origin: 'https://firestore.googleapis.com' }
 }

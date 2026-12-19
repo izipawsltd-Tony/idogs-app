@@ -1,3 +1,4 @@
+import { isolated, unavailable } from './_lib/sec97-keyless.js'
 // api/send-sms.js — trusted internal SMS relay via ClickSend.
 // V1 deliberately rejects browser/user-originated arbitrary SMS sends.
 // The reminder engine sends structured, server-generated messages only.
@@ -8,6 +9,7 @@ import { denyOutboundDelivery } from './_lib/outbound-delivery-policy.js'
 
 
 export default async function handler(req, res) {
+  if (isolated()) return unavailable(res)
   const auth = checkCronAuth(req)
   if (!auth.authorized) return res.status(auth.status).json(auth.body)
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })

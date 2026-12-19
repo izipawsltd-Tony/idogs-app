@@ -1364,13 +1364,13 @@ export async function uploadShowcaseMediaDirect(dogId: string, kind: 'photo' | '
 // = cover), never Storage paths or URLs. Never a way to add a new item
 // (see api/update-showcase-media.js — it only ever accepts a
 // subset/reorder of what's already there).
-export async function updateShowcaseMediaOrder(dogId: string, kind: 'photo' | 'video', order: string[]): Promise<{ photos: SignedMediaItem[]; videos: SignedMediaItem[] }> {
+export async function updateShowcaseMediaOrder(dogId: string, kind: 'photo' | 'video', order: string[], expectedOrder: string[], removeId?: string): Promise<{ photos: SignedMediaItem[]; videos: SignedMediaItem[] }> {
   if (!auth.currentUser) throw new Error('Not signed in')
   const idToken = await auth.currentUser.getIdToken()
   const res = await fetch('/api/update-showcase-media', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-    body: JSON.stringify({ dogId, kind, order }),
+    body: JSON.stringify({ dogId, kind, order, expectedOrder, removeId }),
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))

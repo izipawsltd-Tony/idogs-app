@@ -737,7 +737,9 @@ if (process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HO
     // publishedPhotoIds (see that endpoint's own header comment) —
     // publishedPhotoIds still lists this id, exactly the stale-reference
     // scenario under test.
-    await updateMediaHandler(mockReq({ dogId: puppyId, kind: 'photo', order: [] }, breeder.idToken), mockRes())
+    const deletePhotoRes = mockRes()
+    await updateMediaHandler(mockReq({ dogId: puppyId, kind: 'photo', order: [], expectedOrder: [photo.id], removeId: photo.id }, breeder.idToken), deletePhotoRes)
+    check('14', 'Explicit gallery deletion succeeds', deletePhotoRes.statusCode === 200)
     const afterDeleteRes = mockRes()
     await showcasePublicHandler(mockGetReq({ token }, 't14b-ip'), afterDeleteRes)
     check('14', 'A deleted-but-still-"published" photo never appears in the public response (a stale publishedPhotoIds entry can never surface a broken/inaccessible reference)', (afterDeleteRes.body?.puppies?.[0]?.photos || []).length === 0)

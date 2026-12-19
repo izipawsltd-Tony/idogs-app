@@ -16,12 +16,7 @@
 // file. `order` is a list of MediaItem.id values (opaque, unguessable —
 // never a Storage path), not the items themselves.
 //
-// Any id present in the OLD array but absent from the new `order` is
-// being deleted — its underlying Storage object is removed too
-// (best-effort; a cleanup failure never blocks the Firestore update
-// itself, since the alternative — leaving the user's delete action
-// half-applied — is worse than a rare orphaned Storage object).
-//
+// Only an explicit removeId paired with the current ordered IDs may delete one item.
 // Deleting an item here does NOT automatically un-publish it from any
 // Showcase it may be part of — api/update-showcase-puppy.js's own
 // publishedPhotoIds/publishedVideoIds validation independently drops
@@ -31,7 +26,7 @@
 //
 // POST /api/update-showcase-media
 // Headers: Authorization: Bearer <Firebase ID token>
-// Body: { dogId, kind: 'photo' | 'video', order: string[] (media ids) }
+// Body: { dogId, kind: 'photo' | 'video', order: string[], expectedOrder?: string[], removeId?: string }
 // Returns: { success: true, photos: [{id,url}], videos: [{id,url}] } | { error, reason? }
 
 import { initializeApp, getApps, cert } from 'firebase-admin/app'
@@ -75,68 +70,71 @@ async function handler(req, res) {
   }
 
   const { dogId, kind, order } = req.body
-  if (!dogId || typeof dogId !== 'string') return res.status(400).json({ error: 'dogId is required' })
+  if (!dogId || typeof dogId !== 'string' || dogId.includes('/')) return res.status(400).json({ error: 'dogId is required' })
   if (kind !== 'photo' && kind !== 'video') return res.status(400).json({ error: "kind must be 'photo' or 'video'" })
   if (!Array.isArray(order) || !order.every(id => typeof id === 'string')) {
     return res.status(400).json({ error: 'order must be an array of media id strings' })
   }
 
+  if (new Set(order).size !== order.length) {
+    return res.status(400).json({ error: 'order must not contain duplicate entries' })
+  }
   const db = getFirestore()
   const bucket = getStorage().bucket(bucketName)
-
+  const ref = db.collection('dogs').doc(dogId)
+  const { expectedOrder, removeId } = req.body
+  const field = kind === 'photo' ? 'photos' : 'videos'
   try {
-    const dogSnap = await db.collection('dogs').doc(dogId).get()
-    if (!dogSnap.exists) return res.status(404).json({ error: 'Dog not found' })
-    const dog = dogSnap.data()
+    // Never sign URLs, send responses or delete objects inside a retryable transaction.
+    const outcome = await db.runTransaction(async tx => {
+      const snap = await tx.get(ref)
+      if (!snap.exists) return { status: 404, error: 'Dog not found' }
+      const dog = snap.data()
+      if (!canAddDogRecord(dog, uid)) {
+        const reason = hasDogWriteAccess(dog, uid) && dog?.status === 'restricted' ? 'DOG_RESTRICTED' : 'NOT_OWNER'
+        return { status: 403, error: 'Not authorized to update media for this dog', reason }
+      }
+      const current = dog[field] ?? []
+      const conflict = { status: 409, reason: 'MEDIA_CHANGED', error: 'Gallery changed or incomplete. Reopen it before editing.' }
+      if (!Array.isArray(current) || current.some(item => !item || typeof item.id !== 'string' || !item.id)) return conflict
+      const currentById = new Map(current.map(item => [item.id, item]))
+      if (currentById.size !== current.length) return conflict
+      const ids = [...currentById.keys()]
+      // Older clients can still reorder a complete gallery. An omission never authorizes deletion.
+      if (expectedOrder !== undefined && (!Array.isArray(expectedOrder) ||
+          expectedOrder.length !== ids.length || ids.some((id, i) => id !== expectedOrder[i]))) return conflict
+      if (order.some(id => !currentById.has(id))) {
+        return { status: 400, reason: 'UNKNOWN_MEDIA_ITEM', error: 'Unknown media item. Reopen the gallery.' }
+      }
+      let removed = null
+      if (removeId !== undefined) {
+        if (!expectedOrder || !currentById.has(removeId)) return conflict
+        const keep = ids.filter(id => id !== removeId)
+        if (keep.length !== order.length || keep.some((id, i) => id !== order[i])) return conflict
+        removed = currentById.get(removeId)
+      } else if (order.length !== ids.length) return conflict
 
-    if (!canAddDogRecord(dog, uid)) {
-      // See api/upload-showcase-media.js's identical check for why this
-      // distinguishes a restricted-but-owned dog (very often a legacy
-      // litter puppy needing api/reconcile-litter-puppy.js) from a
-      // genuine stranger/wrong-tenant denial.
-      const reason = hasDogWriteAccess(dog, uid) && dog?.status === 'restricted' ? 'DOG_RESTRICTED' : 'NOT_OWNER'
-      return res.status(403).json({ error: 'Not authorized to update media for this dog', reason })
+      const next = order.map(id => currentById.get(id))
+      const updated = { ...dog, [field]: next }
+      tx.update(ref, { [field]: next, updatedAt: new Date() })
+      return { updated, removed }
+    })
+    if (outcome.status) {
+      const { status, ...body } = outcome
+      return res.status(status).json(body)
     }
-
-    const arrayField = kind === 'photo' ? 'photos' : 'videos'
-    const current = dog[arrayField] || []
-    const currentById = new Map(current.map(item => [item.id, item]))
-
-    // Pure reorder/subset validation — see this file's own header
-    // comment. Any id in `order` that isn't already in `current` is
-    // rejected outright (400), not silently dropped.
-    const orderSet = new Set(order)
-    if (orderSet.size !== order.length) {
-      return res.status(400).json({ error: 'order must not contain duplicate entries' })
-    }
-    for (const id of order) {
-      if (!currentById.has(id)) {
-        return res.status(400).json({ error: 'order contains an item that is not part of this puppy\'s current media', reason: 'UNKNOWN_MEDIA_ITEM' })
+    const { updated, removed: item } = outcome
+    // Only clean up a server-owned path for this dog, never a shared or foreign object.
+    const prefix = 'dogs/' + uid + '/' + dogId + '/' + field + '/'
+    if (item && typeof item.path === 'string' && item.path.startsWith(prefix) &&
+        /^[^/]+$/.test(item.path.slice(prefix.length)) &&
+        ![...(updated.photos || []), ...(updated.videos || [])].some(other => other?.path === item.path)) {
+      try {
+        await bucket.file(item.path).delete()
+      } catch {
+        logSanitizedError('update-showcase-media (cleanup)', 'STORAGE_CLEANUP_FAILED')
       }
     }
-
-    const newItems = order.map(id => currentById.get(id))
-    const removedItems = current.filter(item => !orderSet.has(item.id))
-
-    await db.collection('dogs').doc(dogId).update({ [arrayField]: newItems, updatedAt: new Date() })
-
-    // Best-effort Storage cleanup — never allowed to fail the request;
-    // the Firestore update above (the part the user actually asked for)
-    // has already succeeded by this point.
-    if (removedItems.length > 0) {
-      await Promise.all(removedItems.map(async item => {
-        try {
-          await bucket.file(item.path).delete()
-        } catch {
-          // Orphaned Storage object — logged, never surfaced to the
-          // caller, never retried synchronously here.
-          logSanitizedError('update-showcase-media (cleanup)', 'STORAGE_CLEANUP_FAILED')
-        }
-      }))
-    }
-
-    const updatedSnap = await db.collection('dogs').doc(dogId).get()
-    const updated = updatedSnap.data()
     const [photos, videos] = await Promise.all([
       signMediaItems(bucket, updated.photos || []),
       signMediaItems(bucket, updated.videos || []),

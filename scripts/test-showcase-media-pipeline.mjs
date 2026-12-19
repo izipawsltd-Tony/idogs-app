@@ -526,7 +526,7 @@ if (process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HO
     const pathA = beforeDelete.photos.find(p => p.id === idA).path
 
     const deleteRes = mockRes()
-    await updateMediaHandler(mockReq({ dogId, kind: 'photo', order: [idB] }, owner.idToken), deleteRes)
+    await updateMediaHandler(mockReq({ dogId, kind: 'photo', order: [idB], expectedOrder: beforeDelete.photos.map(p => p.id), removeId: idA }, owner.idToken), deleteRes)
     check('7', 'Delete succeeds', deleteRes.statusCode === 200)
     check('7', 'photos[] now has exactly the one remaining item', deleteRes.body.photos.length === 1 && deleteRes.body.photos[0].id === idB)
     const [stillExists] = await bucket.file(pathA).exists()
@@ -652,7 +652,7 @@ if (process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HO
 
     // Delete on puppy B must never touch puppy A.
     const deleteB = mockRes()
-    await updateMediaHandler(mockReq({ dogId: puppyB, kind: 'photo', order: [puppyBIds[1]] }, owner.idToken), deleteB)
+    await updateMediaHandler(mockReq({ dogId: puppyB, kind: 'photo', order: [puppyBIds[1]], expectedOrder: [puppyBIds[1], puppyBIds[0]], removeId: puppyBIds[0] }, owner.idToken), deleteB)
     check('12', 'Delete succeeds for puppy B (down to 1 photo)', deleteB.statusCode === 200 && deleteB.body.photos.length === 1)
     const puppyAAfter2 = (await seedDb.collection('dogs').doc(puppyA).get()).data()
     check('12', 'Puppy A is STILL untouched after puppy B\'s delete', puppyAAfter2.photos.length === 1 && puppyAAfter2.photos[0].id === uploadA.body.mediaId)

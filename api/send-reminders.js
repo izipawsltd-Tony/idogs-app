@@ -1,3 +1,4 @@
+import { isolated, unavailable } from './_lib/sec97-keyless.js'
 import { acceptedReminder, deliverScheduledEmail } from './_lib/reminder-email.js'
 import { mailAllowed, sendResend } from './_lib/resend-policy.js'
 // api/send-reminders.js — Daily cron: check due dates and send reminders
@@ -13,7 +14,7 @@ import { smsSendGate } from './_lib/sms-sender-readiness.js'
 import { denyOutboundDelivery } from './_lib/outbound-delivery-policy.js'
 import { deliverManualReminder } from './_lib/manual-reminder-delivery.js'
 
-if (!getApps().length) {
+if (!isolated() && !getApps().length) {
   initializeApp({
     credential: cert({
       projectId: process.env.FIREBASE_PROJECT_ID,
@@ -23,7 +24,7 @@ if (!getApps().length) {
   })
 }
 
-const db = getFirestore()
+const db = isolated() ? null : getFirestore()
 
 // Dogs eligible for reminder processing under `tenantId` — mirrors the
 // ownership rule getDogs() uses client-side. tenantId permanently stays
@@ -151,6 +152,7 @@ function getTodaysDogMilestone(dateOfBirth, createdAt) {
 }
 
 export default async function handler(req, res) {
+  if (isolated()) return unavailable(res)
   // Security: only allow from GitHub Actions or internal — fails closed
   // on a missing/empty CRON_SECRET (Codex H4). See api/_lib/cron-auth.js.
   const auth = checkCronAuth(req)
