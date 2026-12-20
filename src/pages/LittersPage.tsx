@@ -1738,6 +1738,8 @@ export function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState<'photo' | 'video' | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [galleryFailed, setGalleryFailed] = useState(false)
+  const [galleryRetry, setGalleryRetry] = useState(0)
   const [photos, setPhotos] = useState<SignedMediaItem[]>([])
   const [videos, setVideos] = useState<SignedMediaItem[]>([])
   const [alsoTimeline, setAlsoTimeline] = useState(false)
@@ -1753,18 +1755,19 @@ export function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
   useEffect(() => {
     let cancelled = false
     setLoading(true)
+    setGalleryFailed(false)
     getShowcaseMediaUrls(puppy.id)
       .then(result => {
         if (cancelled) return
         setPhotos(result.photos)
         setVideos(result.videos)
       })
-      .catch(err => {
-        if (!cancelled) toast(err instanceof Error && err.message ? err.message : 'Failed to load media', 'error')
+      .catch(() => {
+        if (!cancelled) setGalleryFailed(true)
       })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [puppy.id])
+  }, [puppy.id, galleryRetry])
 
   function applyResult(result: { photos: SignedMediaItem[]; videos: SignedMediaItem[] }) {
     setPhotos(result.photos)
@@ -1883,7 +1886,7 @@ export function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
         {items.map((item, i) => (
           <div key={item.id} style={{ position: 'relative', width: 64, opacity: busyId === item.id ? 0.5 : 1 }}>
             {kind === 'photo' ? (
-              <img src={item.url} alt="" style={{ width: 64, height: 64, borderRadius: 8, objectFit: 'cover', border: i === 0 ? '2px solid var(--brand-600)' : '1px solid var(--border)' }} />
+              <img src={item.url} onError={() => setGalleryFailed(true)} alt="" style={{ width: 64, height: 64, borderRadius: 8, objectFit: 'cover', border: i === 0 ? '2px solid var(--brand-600)' : '1px solid var(--border)' }} />
             ) : (
               <video src={item.url} preload="none" style={{ width: 64, height: 64, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border)' }} muted />
             )}
@@ -1904,6 +1907,15 @@ export function PuppyMediaManager({ puppy, disabled, toast, onUpdated }: {
 
   if (loading) {
     return <div style={{ display: 'flex', justifyContent: 'center', padding: 12 }}><div className="spinner" /></div>
+  }
+
+  if (galleryFailed) {
+    return (
+      <div role="alert">
+        Photos and videos could not be loaded.{' '}
+        <button type="button" className="btn btn-secondary btn-sm" disabled={mediaBusy} onClick={() => setGalleryRetry(n => n + 1)}>Retry</button>
+      </div>
+    )
   }
 
   return (
@@ -2162,6 +2174,16 @@ function ShowcaseManager({
   const [privateAccessBusy, setPrivateAccessBusy] = useState<Record<string, boolean>>({})
   const [privateAccessErrors, setPrivateAccessErrors] = useState<Record<string, string>>({})
 
+  const [mediaError, setMediaError] = useState(false)
+  const [mediaRetry, setMediaRetry] = useState(0)
+  // Parent renders rebuild puppyDogs, including when a notification appears.
+  // Refresh only on an actual gallery change, reopening, or explicit retry.
+  const galleryKey = JSON.stringify(puppyDogs.map(p => [
+    p.id, (p.photos || []).map(m => [m.id, m.path]), (p.videos || []).map(m => [m.id, m.path]),
+  ]))
+  const activePuppy = puppyDogs.find(p => p.id === mediaOpenFor)
+  const activeKey = JSON.stringify([activePuppy?.photos, activePuppy?.videos])
+
   // Puppy Edit is the canonical gallery manager. Keep this Showcase draft
   // synchronized when Edit adds, removes, reorders, or changes the cover so
   // the accordion is only a current preview/publication selector, never a
@@ -2179,10 +2201,23 @@ function ShowcaseManager({
       p.id,
       (prev[p.id] || []).filter(id => nextVideoOrders[p.id].includes(id)),
     ])))
-    if (mediaOpenFor && puppyDogs.some(p => p.id === mediaOpenFor)) {
-      void ensureMediaLoaded(mediaOpenFor, true)
-    }
-  }, [puppyDogs])
+  }, [galleryKey])
+
+  useEffect(() => {
+    setMediaError(false)
+    if (!mediaOpenFor || !activePuppy) return
+    let cancelled = false
+    const id = mediaOpenFor
+    setMediaLoading({ [id]: true })
+    getShowcaseMediaUrls(id).then(result => {
+      if (!cancelled) setExistingMedia({ [id]: result })
+    }).catch(() => {
+      if (!cancelled) setMediaError(true)
+    }).finally(() => {
+      if (!cancelled) setMediaLoading({})
+    })
+    return () => { cancelled = true }
+  }, [mediaOpenFor, activePuppy?.id, activeKey, mediaRetry])
 
   const visibleCount = puppyDogs.filter(p => fields[p.id]?.visible).length
   const anyDirty = Object.values(dirty).some(Boolean)
@@ -2210,19 +2245,6 @@ function ShowcaseManager({
 
   function markDirty(puppyId: string) {
     setDirty(prev => ({ ...prev, [puppyId]: true }))
-  }
-
-  async function ensureMediaLoaded(puppyId: string, force = false) {
-    if ((!force && existingMedia[puppyId]) || mediaLoading[puppyId]) return
-    setMediaLoading(prev => ({ ...prev, [puppyId]: true }))
-    try {
-      const result = await getShowcaseMediaUrls(puppyId)
-      setExistingMedia(prev => ({ ...prev, [puppyId]: result }))
-    } catch (err) {
-      toast(err instanceof Error && err.message ? err.message : 'Failed to load media', 'error')
-    } finally {
-      setMediaLoading(prev => ({ ...prev, [puppyId]: false }))
-    }
   }
 
   function mediaUrlForRef(puppyId: string, ref: string, kind: 'photo' | 'video'): string | undefined {
@@ -2387,7 +2409,7 @@ function ShowcaseManager({
           return (
             <div key={ref} style={{ position: 'relative', width: 72 }}>
               {kind === 'photo'
-                ? (url ? <img src={url} alt="" style={{ width: 72, height: 72, borderRadius: 8, objectFit: 'cover', border: i === 0 ? '2px solid var(--brand-600)' : '1px solid var(--border)' }} /> : <div style={{ width: 72, height: 72, borderRadius: 8, background: 'var(--sand)' }} />)
+                ? (url ? <img src={url} onError={() => setMediaError(true)} alt="" style={{ width: 72, height: 72, borderRadius: 8, objectFit: 'cover', border: i === 0 ? '2px solid var(--brand-600)' : '1px solid var(--border)' }} /> : <div style={{ width: 72, height: 72, borderRadius: 8, background: 'var(--sand)' }} />)
                 : (url ? <video src={url} preload="none" style={{ width: 72, height: 72, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border)' }} muted /> : <div style={{ width: 72, height: 72, borderRadius: 8, background: 'var(--sand)' }} />)}
               {kind === 'photo' && i === 0 && <span style={{ position: 'absolute', top: 2, left: 2, fontSize: 8, fontWeight: 700, background: 'var(--brand-600)', color: '#fff', padding: '1px 4px', borderRadius: 4 }}>COVER</span>}
               {/* Tony live-staging finding ("media missing from public
@@ -2771,8 +2793,9 @@ function ShowcaseManager({
                       disabled={isPuppyRestricted}
                       onClick={() => {
                         const opening = mediaOpenFor !== puppy.id
+                        setExistingMedia({})
+                        setMediaError(false)
                         setMediaOpenFor(opening ? puppy.id : null)
-                        if (opening) void ensureMediaLoaded(puppy.id)
                       }}
                       style={{ fontSize: 12 }}
                     >
@@ -2782,6 +2805,11 @@ function ShowcaseManager({
                       <div style={{ marginTop: 8, padding: 10, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--sand)' }}>
                         {mediaLoading[puppy.id] ? (
                           <div style={{ display: 'flex', justifyContent: 'center', padding: 12 }}><div className="spinner" /></div>
+                        ) : mediaError ? (
+                          <div role="alert">
+                            Photos and videos could not be loaded.{' '}
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setMediaRetry(n => n + 1)}>Retry</button>
+                          </div>
                         ) : (
                           <>
                             <p style={{ fontSize: 11, color: 'var(--light)', marginBottom: 10 }}>
