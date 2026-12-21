@@ -16,7 +16,7 @@ describe('vaccination/worming scheduled SMS independence and fail-closed',()=>{
  it('vaccination SMS is outside the email last-sent guard',()=>{
    const section=getSection("const blockedByFrequencyPref = reminderFrequency === 'once' ? hasSentBefore : sentWithinLast20h",
      "} else if (daysUntilDue > reminderDays)")
-   const email=section.indexOf('if (!blockedByFrequencyPref)')
+   const email=section.indexOf('if (!blockedByFrequencyPref && emailEnabled && user.email)')
    const sms=section.indexOf("eventType: 'vaccination'")
    const emailClose=section.indexOf('// Each vaccine SMS is protected')
    expect(email).toBeGreaterThan(-1)

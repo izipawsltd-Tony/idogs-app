@@ -1,9 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
 import { welcomeHandler } from '../api/_lib/welcome-user.js'
 
-const productionEnv = { VERCEL_ENV: 'production', FIREBASE_PROJECT_ID: 'idogs-app', APP_URL: 'https://idogs.com.au' }
+const productionEnv = { VERCEL_ENV: 'production', FIREBASE_PROJECT_ID: 'idogs-app', APP_URL: 'https://idogs.com.au', IDOGS_MAIL_MODE: 'enabled', IDOGS_MAIL_FLOWS: 'welcome' }
 
-function setup({ apiKey = 'test-key', identity = { uid: 'new-user', email: 'owner@example.invalid' }, failure = false, env = productionEnv } = {}) {
+function setup({ apiKey = 're_fixture_only_12345', identity = { uid: 'new-user', email: 'owner@example.invalid' }, failure = false, env = productionEnv } = {}) {
   const rows = new Map()
   const ref = key => ({ key, set: async data => rows.set(key, { ...rows.get(key), ...data }) })
   const db = {
