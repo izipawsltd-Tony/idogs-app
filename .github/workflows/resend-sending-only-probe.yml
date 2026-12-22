@@ -19,15 +19,16 @@ jobs:
         with:
           node-version: 22
       - run: node --test scripts/test-resend-sending-only-probe.mjs
-      - name: Enforce one probe ever (any earlier run that reached the probe blocks a new send)
+      - name: Enforce one probe ever (no earlier run and first attempt only)
         id: once
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           prior=$(gh run list -R "$GITHUB_REPOSITORY" -w resend-sending-only-probe.yml -L 100 --json databaseId,conclusion,status \
             --jq "[.[] | select(.databaseId != ${GITHUB_RUN_ID} and (.status != \"completed\" or .conclusion != \"skipped\"))] | length")
-          echo "prior=$prior"
-          if [ "$prior" != "0" ]; then echo '{"status":"already_probed","send":false}'; echo "run=false" >> "$GITHUB_OUTPUT"; else echo "run=true" >> "$GITHUB_OUTPUT"; fi
+          echo "prior=$prior attempt=${GITHUB_RUN_ATTEMPT}"
+          # A re-run keeps the same run id; only the first attempt of the first run may ever send.
+          if [ "${GITHUB_RUN_ATTEMPT}" != "1" ] || [ "$prior" != "0" ]; then echo '{"status":"already_probed","send":false}'; echo "run=false" >> "$GITHUB_OUTPUT"; else echo "run=true" >> "$GITHUB_OUTPUT"; fi
       - name: Probe rotated key (no secret output)
         if: steps.once.outputs.run == 'true'
         env:
