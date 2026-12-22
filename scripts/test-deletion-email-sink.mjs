@@ -39,3 +39,9 @@ test('provider accepted response is not delivery proof and changed recipient is 
  const pending=createDeletionEmailSink({...f.args,fetchImpl:async()=>({ok:true,json:async()=>({id,from:'iDogs <noreply@idogs.com.au>',to:['delivered@resend.dev'],subject:'iDogs deletion QA confirmation — test sink only',last_event:'sent'})})})
  await assert.rejects(pending.verify(),/DELIVERY_PENDING/)
 })
+test('sending-only key: read refused by Resend is recorded as dashboard confirmation, never as delivered',async()=>{
+ const f=fixture();f.job.emailQa={id}
+ const r401=name=>async()=>({ok:false,status:401,json:async()=>({statusCode:401,name})})
+ assert.deepEqual(await createDeletionEmailSink({...f.args,fetchImpl:r401('restricted_api_key')}).verify(),{providerSimulationAccepted:true,providerSimulationDelivered:false,deliveryConfirmation:'resend-dashboard-required',emailId:id,humanInboxVerified:false})
+ await assert.rejects(createDeletionEmailSink({...f.args,fetchImpl:r401('invalid_api_key')}).verify(),/QA_RESEND_HTTP_401/)
+})

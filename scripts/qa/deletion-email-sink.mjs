@@ -18,6 +18,7 @@ export function createDeletionEmailSink({key,scope,db,auth,manifest,fetchImpl=fe
  async function api(path,{method='GET',body}={}){
   ensure(/^\/emails(?:\/[a-f0-9-]{36})?$/.test(path),'QA_EMAIL_PATH_REJECTED')
   const r=await fetchImpl(`https://api.resend.com${path}`,{method,headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json',...(method==='POST'?{'Idempotency-Key':`deletion-qa/${runId}/confirmation`}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)})
+  if(method==='GET'&&r.status===401){const b=await r.json().catch(()=>({}));if(b?.name==='restricted_api_key')return {restrictedKey:true}}
   ensure(r.ok,`QA_RESEND_HTTP_${r.status}`);return r.json()
  }
  return {async send(){
@@ -28,6 +29,9 @@ export function createDeletionEmailSink({key,scope,db,auth,manifest,fetchImpl=fe
  },async verify(){
   const job=await guard(),id=job.emailQa?.id;ensure(/^[a-f0-9-]{36}$/.test(id||''),'QA_EMAIL_RECEIPT_MISSING')
   const email=await api(`/emails/${id}`)
+  // Sending-only key: Resend refuses reads by design. Delivery is then confirmed out of band by the QA
+  // operator on the Resend dashboard for this exact email id; it is never reported as delivered here.
+  if(email.restrictedKey)return {providerSimulationAccepted:true,providerSimulationDelivered:false,deliveryConfirmation:'resend-dashboard-required',emailId:id,humanInboxVerified:false}
   ensure(email.id===id&&email.to?.length===1&&email.to[0]==='delivered@resend.dev'&&email.subject===payload.subject&&email.from===payload.from,'QA_RESEND_READBACK_MISMATCH')
   ensure(email.last_event==='delivered','QA_RESEND_DELIVERY_PENDING')
   return {providerSimulationDelivered:true,humanInboxVerified:false}

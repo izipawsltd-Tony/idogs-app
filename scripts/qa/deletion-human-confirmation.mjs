@@ -21,6 +21,7 @@ export function createHumanQaConfirmation({env,scope,db,auth,manifest,fetchImpl=
  }
  async function api(path,body){
   const r=await fetchImpl(`https://api.resend.com${path}`,{method:body?'POST':'GET',redirect:'error',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json',...(body?{'Idempotency-Key':`deletion-qa-human/${env.GITHUB_RUN_ID}`}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)})
+  if(!body&&r.status===401){const b=await r.json().catch(()=>({}));if(b?.name==='restricted_api_key')return {restrictedKey:true}}
   ensure(r.ok,`HUMAN_QA_RESEND_HTTP_${r.status}`);return r.json()
  }
  return {async send(){
@@ -31,7 +32,9 @@ export function createHumanQaConfirmation({env,scope,db,auth,manifest,fetchImpl=
   return {accepted:true}
  },async verify(){
   const j=await guard(),id=j.humanEmailQa?.id;ensure(/^[a-f0-9-]{36}$/.test(id||'')&&j.humanEmailQa.recipientHash===digest(recipient.toLowerCase()),'HUMAN_QA_RECEIPT_INVALID')
-  const message=await api(`/emails/${id}`);ensure(message.id===id&&message.to?.length===1&&message.to[0]===recipient&&message.from===payload.from&&message.subject===payload.subject,'HUMAN_QA_READBACK_MISMATCH')
+  const message=await api(`/emails/${id}`)
+  if(message.restrictedKey)return {humanRecipientProviderAccepted:true,humanRecipientProviderDelivered:false,deliveryConfirmation:'resend-dashboard-required',emailId:id,humanInboxOpened:false}
+  ensure(message.id===id&&message.to?.length===1&&message.to[0]===recipient&&message.from===payload.from&&message.subject===payload.subject,'HUMAN_QA_READBACK_MISMATCH')
   ensure(message.last_event==='delivered','HUMAN_QA_DELIVERY_PENDING');return {humanRecipientProviderDelivered:true,humanInboxOpened:false}
  }}
 }

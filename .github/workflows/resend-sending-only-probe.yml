@@ -1,0 +1,24 @@
+name: Resend QA sending-only probe
+# Runs only when this exact QA branch is pushed. One message to delivered@resend.dev (Resend simulation sink).
+on:
+  push:
+    branches: [qa/resend-sending-only-20261222]
+permissions:
+  contents: read
+concurrency:
+  group: resend-sending-only-probe
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test scripts/test-resend-sending-only-probe.mjs
+      - name: Probe rotated key (no secret output)
+        env:
+          IDOGS_DELETION_RESEND_QA_KEY: ${{ secrets.IDOGS_DELETION_RESEND_QA_KEY }}
+        run: node scripts/qa/resend-sending-only-probe.mjs
