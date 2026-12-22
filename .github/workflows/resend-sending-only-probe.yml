@@ -5,6 +5,7 @@ on:
     branches: [qa/resend-sending-only-20261222]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: resend-sending-only-probe
   cancel-in-progress: false
@@ -18,7 +19,17 @@ jobs:
         with:
           node-version: 22
       - run: node --test scripts/test-resend-sending-only-probe.mjs
+      - name: Enforce one probe ever (any earlier run that reached the probe blocks a new send)
+        id: once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prior=$(gh run list -R "$GITHUB_REPOSITORY" -w resend-sending-only-probe.yml -L 100 --json databaseId,conclusion,status \
+            --jq "[.[] | select(.databaseId != ${GITHUB_RUN_ID} and (.status != \"completed\" or .conclusion != \"skipped\"))] | length")
+          echo "prior=$prior"
+          if [ "$prior" != "0" ]; then echo '{"status":"already_probed","send":false}'; echo "run=false" >> "$GITHUB_OUTPUT"; else echo "run=true" >> "$GITHUB_OUTPUT"; fi
       - name: Probe rotated key (no secret output)
+        if: steps.once.outputs.run == 'true'
         env:
           IDOGS_DELETION_RESEND_QA_KEY: ${{ secrets.IDOGS_DELETION_RESEND_QA_KEY }}
         run: node scripts/qa/resend-sending-only-probe.mjs
